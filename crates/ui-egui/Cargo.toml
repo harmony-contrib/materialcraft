@@ -8,6 +8,11 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["upstream-branding"]
+# Downstream distributions can omit the upstream artwork.
+upstream-branding = []
+
 [dependencies]
 materialcraft-engine = { workspace = true }
 materialcraft-render = { workspace = true }
@@ -23,9 +28,11 @@ image = { workspace = true }
 zip = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-rfd = { workspace = true }
-# Floating panels open as OS windows.
+# The docking adapter also uses this API on OHOS, where the host embeds viewports.
 craft-ui = { workspace = true, features = ["native-windows"] }
+
+[target.'cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))'.dependencies]
+rfd = { workspace = true }
 
 # Browser file I/O (web_files.rs): async pickers and Blob downloads.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -36,7 +43,7 @@ js-sys = "0.3"
 web-sys = { version = "0.3", features = ["Window", "Document", "HtmlElement", "HtmlAnchorElement", "Blob", "BlobPropertyBag", "Url", "CssStyleDeclaration"] }
 
 # winit needs a window system on Linux, so the crate's own tests build with X11.
-[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+[target.'cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))'.dev-dependencies]
 eframe = { workspace = true, features = ["x11"] }
 # Offscreen renders of the real UI (tests/snapshot.rs).
 egui_kittest = { workspace = true, features = ["wgpu", "snapshot"] }

@@ -206,7 +206,7 @@ fn export(app: &mut MaterialCraftApp, ctx: &egui::Context) {
             ui.label(tr("Folder"));
             let r = ui.add(egui::TextEdit::singleline(&mut app.ui.export_dir).desired_width(280.0));
             crate::widgets::name(&r, egui::Role::TextInput, "Folder");
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
             if ui.button(icon::FOLDER_OPEN).clicked()
                 && let Some(d) = rfd::FileDialog::new().pick_folder()
             {
@@ -310,17 +310,23 @@ fn preferences(app: &mut MaterialCraftApp, ctx: &egui::Context) {
 
 fn about(app: &mut MaterialCraftApp, ctx: &egui::Context) {
     let mut open = true;
-    modal(ctx, "about", tr("About MaterialCraft"), &mut open, vec2(400.0, 260.0), |ui| {
+    let title = tr("About MaterialCraft").replace("MaterialCraft", app.display_name());
+    modal(ctx, "about", &title, &mut open, vec2(400.0, 260.0), |ui| {
         let tk = Tokens::get(ui.ctx());
         ui.vertical_centered(|ui| {
-            ui.label(RichText::new("MaterialCraft").size(22.0).strong().color(tk.accent));
+            crate::branding::icon(ui, app.services.branding, 40.0);
+            ui.label(RichText::new(app.display_name()).size(22.0).strong().color(tk.accent));
             ui.label(format!("{} {}", tr("Version"), materialcraft_engine::VERSION));
             ui.add_space(6.0);
             ui.label(tr("Node-based procedural materials, built in pure Rust."));
-            ui.label(tr("An open-source Crafting App by the ArtCraft team and community."));
-            ui.add_space(6.0);
-            ui.hyperlink_to("getartcraft.com/apps/materialcraft", "https://getartcraft.com/apps/materialcraft");
-            ui.hyperlink_to("discord.gg/artcraft", "https://discord.gg/artcraft");
+            if let Some(branding) = app.services.branding {
+                ui.label(branding.attribution);
+            } else {
+                ui.label(tr("An open-source Crafting App by the ArtCraft team and community."));
+                ui.add_space(6.0);
+                ui.hyperlink_to("getartcraft.com/apps/materialcraft", "https://getartcraft.com/apps/materialcraft");
+                ui.hyperlink_to("discord.gg/artcraft", "https://discord.gg/artcraft");
+            }
             ui.add_space(6.0);
             ui.label(RichText::new("MIT OR Apache-2.0").size(11.0).color(tk.text_dim));
         });
@@ -382,14 +388,16 @@ fn home(app: &mut MaterialCraftApp, ctx: &egui::Context) {
                 }
                 ui.add_space(16.0);
                 ui.hyperlink_to(tr("Documentation"), "https://github.com/storytold/materialcraft#readme");
-                ui.hyperlink_to(tr("Community (Discord)"), "https://discord.gg/artcraft");
-                ui.hyperlink_to("getartcraft.com", "https://getartcraft.com/apps/materialcraft");
+                if app.services.branding.is_none() {
+                    ui.hyperlink_to(tr("Community (Discord)"), "https://discord.gg/artcraft");
+                    ui.hyperlink_to("getartcraft.com", "https://getartcraft.com/apps/materialcraft");
+                }
                 ui.add_space(16.0);
                 ui.checkbox(&mut app.ui.prefs.show_home, tr("Show at startup"));
             });
             ui.separator();
             ui.vertical(|ui| {
-                ui.label(RichText::new(tr("Welcome to MaterialCraft")).size(18.0).strong().color(tk.text_strong));
+                ui.label(RichText::new(tr("Welcome to MaterialCraft").replace("MaterialCraft", app.display_name())).size(18.0).strong().color(tk.text_strong));
                 ui.label(
                     RichText::new(tr(
                         "Build tileable materials from noises, patterns and filters, see them live in 2D and 3D, and export the maps for any engine.",
@@ -534,7 +542,7 @@ pub fn after_open(app: &mut MaterialCraftApp) {
 pub fn file_action(app: &mut MaterialCraftApp, ctx: &egui::Context, id: &str) -> bool {
     #[cfg(not(target_arch = "wasm32"))]
     let _ = ctx;
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     {
         match id {
             "file.open" => {
@@ -595,6 +603,17 @@ pub fn file_action(app: &mut MaterialCraftApp, ctx: &egui::Context, id: &str) ->
                         app.run("graph.node.param", json!({"id": id.0, "param": "resource", "value": name}));
                     }
                 }
+                true
+            }
+            _ => false,
+        }
+    }
+    #[cfg(target_env = "ohos")]
+    {
+        match id {
+            "file.save" if app.session.path.is_some() => false,
+            "file.open" | "file.save" | "file.saveAs" | "file.importBitmap" | "file.exportMaterial" | "file.sendToTextureCraft" => {
+                app.toast("Open, save and share files through the host application.", true);
                 true
             }
             _ => false,

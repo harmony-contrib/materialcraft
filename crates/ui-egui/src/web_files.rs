@@ -41,12 +41,17 @@ fn mesh(app: &mut MaterialCraftApp, name: &str, bytes: &[u8]) {
 
 /// 3D view ▸ Scene ▸ Load mesh: a native dialog on the desktop, the file picker in the browser.
 pub fn load_mesh(app: &mut MaterialCraftApp, ctx: &egui::Context) {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     {
         let _ = ctx;
         if let Some(p) = rfd::FileDialog::new().add_filter("Meshes", materialcraft_engine::formats::mesh::MESH_EXTENSIONS).pick_file() {
             app.run("view.3d.loadMesh", serde_json::json!({"path": p.display().to_string()}));
         }
+    }
+    #[cfg(target_env = "ohos")]
+    {
+        let _ = ctx;
+        app.toast("Open mesh files through the host application.", true);
     }
     #[cfg(target_arch = "wasm32")]
     {

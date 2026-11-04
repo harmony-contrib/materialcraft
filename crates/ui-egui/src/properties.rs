@@ -545,7 +545,7 @@ fn input_previews(app: &mut MaterialCraftApp, ui: &mut Ui, g: &materialcraft_eng
                         }
                     }
                 });
-                #[cfg(not(target_arch = "wasm32"))]
+                #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
                 if crate::widgets::icon_button(ui, icon::FOLDER_OPEN, tr("Pick an image file (a mesh map baked in TextureCraft)"), false, 18.0).clicked()
                     && let Some(p) = rfd::FileDialog::new().add_filter("Images", materialcraft_engine::formats::IMAGE_EXTENSIONS).pick_file()
                 {

@@ -207,7 +207,7 @@ pub fn menu_bar(app: &mut MaterialCraftApp, ui: &mut egui::Ui) {
 
 fn menu_item(app: &mut MaterialCraftApp, ctx: &egui::Context, ui: &mut egui::Ui, item: &Item) {
     let on = enabled(app, item.id);
-    let mut b = egui::Button::new(tr(item.label));
+    let mut b = egui::Button::new(tr(item.label).replace("MaterialCraft", app.display_name()));
     if let Some(sc) = item.shortcut {
         b = b.shortcut_text(sc);
     }
@@ -283,7 +283,7 @@ pub fn list(app: &MaterialCraftApp) -> Value {
             .iter()
             .filter(|i| i.label != "-")
             .map(|i| {
-                serde_json::json!({"menu": i.menu, "submenu": i.sub, "label": i.label, "id": i.id, "shortcut": i.shortcut,
+                serde_json::json!({"menu": i.menu, "submenu": i.sub, "label": i.label.replace("MaterialCraft", app.display_name()), "id": i.id, "shortcut": i.shortcut,
                     "implemented": implemented(i.id), "enabled": enabled(app, i.id)})
             })
             .collect(),

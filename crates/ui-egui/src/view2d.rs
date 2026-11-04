@@ -78,7 +78,7 @@ pub fn show(app: &mut MaterialCraftApp, ui: &mut Ui) {
             if ui.small_button("1:1").on_hover_text(tr("Actual pixels")).clicked() {
                 app.ui.image_camera = crate::state::ImageCamera { zoom: 1.0, offset: [0.0, 0.0], fit: false };
             }
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
             if crate::widgets::icon_button(ui, icon::DOWNLOAD_SIMPLE, tr("Save image..."), false, 20.0).clicked() {
                 save_image(app);
             }
@@ -226,7 +226,7 @@ fn draw_histogram(st: &mut View2dState, p: &egui::Painter, rect: Rect, key: u64,
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 fn save_image(app: &mut MaterialCraftApp) {
     let Some((id, img)) = app.session.view2d_image().map(|(id, i)| (id, i.clone())) else { return };
     let name = app.session.graph().ok().and_then(|g| g.node(id).ok().map(crate::graph_view::node_label)).unwrap_or_else(|| "image".into());

@@ -285,11 +285,42 @@ pub fn card<R>(ui: &mut egui::Ui, t: &Tokens, margin: egui::Margin, padding: egu
         .inner
 }
 
-/// The app's fonts: egui's defaults and the Phosphor icon font (`fonts::UiFonts` adds CJK).
+/// The app's fonts: egui's defaults, Phosphor icons and OHOS system CJK fallbacks.
 pub fn font_definitions() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
     egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+    #[cfg(target_env = "ohos")]
+    install_ohos_fonts(&mut fonts);
     fonts
+}
+
+/// Discover the system faces without bundling fonts or relying on Linux desktop directories.
+#[cfg(target_env = "ohos")]
+fn install_ohos_fonts(fonts: &mut egui::FontDefinitions) {
+    use std::io::Read as _;
+
+    let dir = std::path::Path::new("/system/fonts");
+    for name in ["HarmonyOS_Sans_SC.ttf", "HarmonyOS_Sans_TC.ttf", "HarmonyOS_Sans.ttf"] {
+        let path = dir.join(name);
+        let read = || -> std::io::Result<Vec<u8>> {
+            const MAX_BYTES: u64 = 32 * 1024 * 1024;
+            let mut bytes = Vec::new();
+            std::fs::File::open(&path)?.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
+            if bytes.len() > MAX_BYTES as usize {
+                return Err(std::io::Error::other("system font exceeds the supported size"));
+            }
+            Ok(bytes)
+        };
+        match read() {
+            Ok(bytes) => {
+                fonts.font_data.insert(name.into(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
+                for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+                    fonts.families.entry(family).or_default().push(name.into());
+                }
+            }
+            Err(error) => log::warn!("Cannot load {}: {error}", path.display()),
+        }
+    }
 }
 
 /// Install the fonts (once, at startup; the app applies the style from its settings).

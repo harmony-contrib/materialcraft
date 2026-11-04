@@ -7,6 +7,11 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+mod branding;
+mod services;
+pub use branding::Branding;
+pub use services::Services;
+
 pub mod control;
 pub mod cook;
 pub mod docking;
@@ -42,6 +47,7 @@ pub struct Toast {
 }
 
 pub struct MaterialCraftApp {
+    pub services: Services,
     pub session: Session,
     pub ui: UiState,
     pub control: Option<std::sync::mpsc::Receiver<ControlRequest>>,
@@ -74,6 +80,16 @@ pub struct MaterialCraftApp {
 }
 
 impl MaterialCraftApp {
+    /// The embedding host's display name, independent of project formats and engine IDs.
+    pub fn display_name(&self) -> &'static str {
+        self.services.branding.map_or("MaterialCraft", |branding| branding.name)
+    }
+
+    /// Current package title, including its unsaved-changes indicator.
+    pub fn window_title(&self) -> String {
+        format!("{} - {}{}", self.display_name(), self.session.pkg.name, if self.session.modified { " *" } else { "" })
+    }
+
     pub fn new(cc: &eframe::CreationContext<'_>, session: Session) -> MaterialCraftApp {
         let ui = cc.storage.and_then(|s| eframe::get_value::<UiState>(s, "ui")).unwrap_or_default();
         theme::install(&cc.egui_ctx);
@@ -90,6 +106,7 @@ impl MaterialCraftApp {
         ui.frame_all = true;
         let next_autosave = ui.prefs.autosave_minutes as f64 * 60.0;
         let mut app = MaterialCraftApp {
+            services: Services::default(),
             session,
             ui,
             control: None,
@@ -221,6 +238,7 @@ impl MaterialCraftApp {
             ctx.set_zoom_factor(scale);
         }
         control::poll(self, ctx);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.window_title()));
         web_files::poll(self);
         for f in ctx.input(|i| i.raw.dropped_files.clone()) {
             web_files::dropped(self, ctx, &f);

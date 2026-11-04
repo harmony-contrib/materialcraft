@@ -61,6 +61,37 @@ fn empty_startup_can_create_a_template() {
     }
 }
 
+/// The embedding host controls the visible identity with upstream artwork disabled too.
+#[test]
+#[ignore = "requires an offscreen GPU; run explicitly with --ignored"]
+fn host_branding() {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([0, 160, 190, 255])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let mut app = MaterialCraftApp::headless(materialcraft_engine::new_session(), UiState::default());
+    app.services.branding = Some(materialcraft_ui_egui::Branding {
+        name: "shadrune",
+        icon_png: Box::leak(png.into_inner().into_boxed_slice()),
+        attribution: "Independent distribution based on MaterialCraft, a clean-room material editor.",
+    });
+    app.ui.windows.home = true;
+    let mut h = harness(app, 1600.0, 960.0);
+    settle(&mut h, 10);
+    let _ = h.get_by_label("Welcome to shadrune");
+    if let Some(dir) = std::env::var_os("MC_SNAPSHOT_DIR").map(std::path::PathBuf::from) {
+        std::fs::create_dir_all(&dir).unwrap();
+        save(&mut h, &dir, "host-home");
+    }
+    h.state_mut().ui.windows.home = false;
+    h.state_mut().ui.windows.about = true;
+    settle(&mut h, 4);
+    let _ = h.get_by_label("About shadrune");
+    let _ = h.get_by_label("Independent distribution based on MaterialCraft, a clean-room material editor.");
+    assert!(h.state().window_title().starts_with("shadrune - "));
+    if let Some(dir) = std::env::var_os("MC_SNAPSHOT_DIR").map(std::path::PathBuf::from) {
+        save(&mut h, &dir, "host-about");
+    }
+}
+
 #[test]
 #[ignore]
 fn snapshots() {
