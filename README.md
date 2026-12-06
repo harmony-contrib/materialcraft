@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  Build tileable PBR materials from noises, patterns and filters in a node graph, watch them
+  Build procedural materials from primitives and functions in a node graph, watch them
   update live in 2D and on a 3D model, and export the maps for any engine. It runs natively on
   macOS, Windows, Linux and FreeBSD, and in the browser via WebAssembly. Built by the ArtCraft team.
 </p>
@@ -29,6 +29,9 @@
   <img alt="Runs on macOS, Windows, Linux, FreeBSD and the web" src="https://img.shields.io/badge/runs%20on-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20FreeBSD%20%C2%B7%20Web-555555?style=flat-square">
   <img alt="MCP server for agents" src="https://img.shields.io/badge/agents-MCP%20server-555555?style=flat-square">
   <img alt="License: MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-555555?style=flat-square">
+  <br>
+  <a href="https://sonarcloud.io/project/overview?id=storytold_materialcraft"><img alt="Scanned by SonarCloud" src="https://img.shields.io/badge/Scanned_by-SonarCloud-4b9fd5?style=flat-square&logo=sonarqubecloud&logoColor=white"></a>
+  <a href="https://coderabbit.ai"><img alt="Reviewed by CodeRabbit" src="https://img.shields.io/coderabbit/prs/github/storytold/materialcraft?style=flat-square&label=Reviewed%20by%20CodeRabbit&logo=coderabbit"></a>
 </p>
 
 <p align="center">
@@ -67,6 +70,9 @@
 
 ## A look around
 
+These screenshots show the earlier procedural library. The current build uses the primitive
+catalog described in [the primitive workflow](docs/atomic-workflow.md).
+
 <table>
 <tr>
 <td width="50%" valign="top">
@@ -92,7 +98,8 @@
 
 ## Made in MaterialCraft
 
-Every material below is a node graph that ships with MaterialCraft as a template, built only from
+These historical renders used the former Rust library and are no longer bundled as templates.
+They were built from
 its own procedural nodes (no photos, scans or textures from anywhere else) and rendered by
 `materialcraft-cli render --scene sphere --full --hq` (the height output displaces the mesh, with
 ray-traced ambient occlusion and a shadowed key light).
@@ -106,16 +113,19 @@ ray-traced ambient occlusion and a shadowed key light).
 
 - **Familiar.** The layout, panels, menus and gestures material artists already know: a package
   explorer, a library of nodes with previews, the node graph with live thumbnails, a 3D view, a 2D
-  view and a properties panel with base and specific parameters. Space opens the node search.
+  view and a properties panel with base and specific parameters (Levels is edited over a
+  histogram of its input, see [docs/levels-editor.md](docs/levels-editor.md)). Space opens the
+  node search.
 - **Fast.** Every node cooks on every CPU core, and a content-addressed cache means an edit
-  re-cooks only what lies downstream: the brick wall sample cooks in about 40 ms at preview size.
+  re-cooks only what lies downstream.
   Cooking runs on a worker thread, so the UI never waits.
 - **Tileable by design.** Noises and patterns live on whole-number lattices, so everything tiles
   seamlessly at any resolution, from 16 px to 8K.
 - **Robust.** No panics in shipped code, every command tested with hostile input, every node cooked
-  with odd inputs in tests, unlimited undo from snapshots, and lossless project files.
+  with odd inputs in tests, undo from snapshots, and native SBS project files. Save `.sbs` with an
+  adjacent `resources/` folder, or a self-contained `.mcraft` ZIP with `package.sbs` and `resources/`.
 - **Open.** Export base color, normal, roughness, metallic, height and ambient occlusion as PNG,
-  JPEG, TGA, TIFF, BMP, WEBP, EXR or HDR at 8, 16 or 32 bits, with your own file name pattern.
+  JPEG, TGA, BMP, WEBP, EXR or HDR at 8, 16 or 32 bits, with your own file name pattern.
 - **Works with TextureCraft.** **File ▸ Send to TextureCraft** puts a material on TextureCraft's
   shelf as a portable `.mcmat`; painted onto a mesh there, its graph inputs stay live sliders and
   colors, re-cooked by MaterialCraft at the texture set's resolution with the mesh's baked maps
@@ -132,14 +142,15 @@ git clone https://github.com/storytold/materialcraft
 cd materialcraft
 
 cargo run --release -p materialcraft                          # desktop app
-cargo run --release -p materialcraft -- package.sbs           # open a package (.sbs or .mcraft)
+cargo run --release -p materialcraft -- package.sbs           # open an SBS package
 cargo run --release -p materialcraft -- --control 7878        # + JSON control channel
 cargo run --release -p materialcraft-cli -- mcp               # MCP server (stdio)
-cargo run --release -p materialcraft-cli -- new wood wood.sbs
-cargo run --release -p materialcraft-cli -- render wood.sbs wood.png --scene sphere --full --hq
-cargo run --release -p materialcraft-cli -- export wood.sbs textures --format png --depth 16
+cargo run --release -p materialcraft-cli -- new pbr surface.sbs --name Surface
+cargo run --release -p materialcraft-cli -- render surface.sbs surface.png --scene sphere --full --hq
+cargo run --release -p materialcraft-cli -- export surface.sbs textures --format png --depth 16
 cargo run --release -p materialcraft-cli -- export my.sbs out --set wear=0.7    # with a graph input "wear" set first
-cargo run --release -p materialcraft-cli -- run my.sbs file.exportMaterial '{"path": "my.mcmat", "size": 2048}'   # for TextureCraft
+cargo run --release -p materialcraft-cli -- publish surface.sbs surface.mcmat --graph Surface
+cargo run --release -p materialcraft-cli -- export surface.mcmat build/surface --profile materialx --size 512
 cd apps/materialcraft-web && trunk serve                      # web build
 cargo xtask ci                                                # fmt, clippy, tests, layering, wasm
 ```
@@ -149,16 +160,16 @@ starts from a PBR template or one of the sample materials.
 
 ### Use it from Claude Code and other agents
 
-Register the MCP server with Claude Code, giving it the folders it may read and write:
+Turn on **ArtCraft Launcher ▸ Settings ▸ AI agents**: the launcher adds one entry to Claude
+Desktop, Claude Code, Cursor and LM Studio, and agents then work in the open MaterialCraft window,
+with files in `Documents/ArtCraft/Agents/MaterialCraft` (**Edit ▸ Preferences ▸ AI Agents** sets
+other folders and what happens while MaterialCraft is closed).
+
+Without the launcher, register a headless MCP server with Claude Code, giving it the folders it may
+read and write:
 
 ```sh
-claude mcp add materialcraft -- /path/to/materialcraft-cli mcp --read-root /work/materials --write-root /work/materials
-```
-
-To drive the running app instead, start it with `--control 7878` and bridge to it:
-
-```sh
-claude mcp add materialcraft-app -- /path/to/materialcraft-cli mcp --bridge 7878
+claude mcp add materialcraft -- /path/to/materialcraft-cli mcp --headless --read-root /work/materials --write-root /work/materials
 ```
 
 The details are in [`docs/control-protocol.md`](docs/control-protocol.md).
@@ -168,21 +179,15 @@ The details are in [`docs/control-protocol.md`](docs/control-protocol.md).
 MaterialCraft is under active development. [**ROADMAP.md**](ROADMAP.md) has the parity estimate by
 area, the remaining work and what's next.
 
-**Where we are (2026-11-02):** the node engine and 227 nodes (the atomic nodes including FX-Map,
-SVG and Text, noises including tileable 3D ones, patterns, filters, the flood fill family,
-whole-material blending and weathering), function graphs with a visual editor and dynamic
-parameters, sub-graphs with exposed inputs and presets, the full editor (graph, library,
-properties, 2D view with histogram, 3D view with your own OBJ/glTF meshes), SBS project files (`.mcraft` too),
-texture export, portable `.mcmat` materials that TextureCraft paints with (inputs stay editable
-there), the browser build with file I/O, the CLI, the control channel and the MCP server
-all work today. We estimate about two thirds (≈ 67%) of a material artist's daily workflow works
-end to end; [docs/target-app-parity.md](docs/target-app-parity.md) has the breakdown.
+**Current focus (2026-11-16):** node behavior, regression coverage and SBS save/load. The old Rust
+procedural library has been removed. The replacement includes 29 main-graph entries, 85 function
+operations and four pattern node kinds. Start with **File → New → Atomic sample**.
 
-**What's missing:** the rest of the node library, a GPU 3D view with tessellation and lights,
-mesh-based nodes, translations and the first signed release. The ranked list is in
-[`docs/gaps.md`](docs/gaps.md).
+See [the primitive workflow](docs/atomic-workflow.md) for usage, validation scope and limitations.
+The [catalog status](docs/node-catalog-parity.md) records implemented behavior and remaining work.
+Full numerical compatibility and arbitrary SBS interoperability remain unestablished.
 
-**Workspace:** `crates/{core, image, geom, nodes, eval, formats, engine, render, automation, ui-egui}`
+**Workspace:** `crates/{core, geom, nodes, eval, formats, engine, render, automation, ui-egui}`
 and `apps/{materialcraft, materialcraft-cli, materialcraft-web}`. The egui frontend is its own
 crate, so the UI can be swapped without touching the engine; [`docs/architecture.md`](docs/architecture.md)
 explains how it fits together.
@@ -210,7 +215,7 @@ are in [`AGENTS.md`](AGENTS.md). Every bundled asset is listed with its licence 
 | Build | File | Notes |
 |---|---|---|
 | App, universal (Apple silicon + Intel) | `materialcraft-<ver>-macos-universal.dmg` | Signed and notarized |
-| Command-line tool, universal | `materialcraft-cli-<ver>-macos-universal.zip` | Signed and notarized |
+| Command-line tool, universal | `materialcraft-cli-<ver>-macos-universal.zip` | Signed and notarized; the app also carries it as `MaterialCraft.app/Contents/MacOS/materialcraft-cli` |
 
 ### Linux
 
@@ -223,6 +228,8 @@ are in [`AGENTS.md`](AGENTS.md). Every bundled asset is listed with its licence 
 | Tarball | `materialcraft-<ver>-linux-x86_64.tar.gz` | `materialcraft-<ver>-linux-aarch64.tar.gz` | Unpack anywhere |
 
 ### FreeBSD
+
+Current prebuilt FreeBSD release packages require FreeBSD 15.1 or later. They are built using the shared FreeBSD 15.1-STABLE release target; older FreeBSD releases are not supported by these binaries.
 
 | Build | File |
 |---|---|

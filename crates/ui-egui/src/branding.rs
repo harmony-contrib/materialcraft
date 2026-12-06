@@ -9,9 +9,9 @@ pub struct Branding {
 }
 
 #[cfg(feature = "upstream-branding")]
-const ICON_PNG: &[u8] = include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.materialcraft.png");
+pub(crate) const ICON_PNG: Option<&[u8]> = Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.materialcraft.png"));
 #[cfg(not(feature = "upstream-branding"))]
-const ICON_PNG: &[u8] = &[];
+pub(crate) const ICON_PNG: Option<&[u8]> = None;
 
 fn texture(ctx: &egui::Context, bytes: &'static [u8]) -> Option<egui::TextureHandle> {
     let id = egui::Id::unique(("materialcraft-brand", bytes.as_ptr(), bytes.len()));
@@ -34,7 +34,7 @@ fn texture(ctx: &egui::Context, bytes: &'static [u8]) -> Option<egui::TextureHan
 }
 
 pub(crate) fn icon(ui: &mut egui::Ui, branding: Option<Branding>, size: f32) {
-    if let Some(texture) = texture(ui.ctx(), branding.map_or(ICON_PNG, |b| b.icon_png)) {
+    if let Some(texture) = texture(ui.ctx(), branding.map_or(ICON_PNG.unwrap_or_default(), |b| b.icon_png)) {
         ui.image((texture.id(), egui::vec2(size, size)));
     }
 }
@@ -51,18 +51,21 @@ mod tests {
         let package_name = app.session.pkg.name.clone();
         app.services.branding = Some(Branding { name: "shadrune", icon_png: b"", attribution: "Based on MaterialCraft" });
         assert_eq!(app.display_name(), "shadrune");
+        app.refresh_framework_identity();
+        assert_eq!(app.framework_host.app().name, "shadrune");
+        assert_eq!(app.framework_host.icon_png(), Some(b"".as_slice()));
         assert!(app.window_title().starts_with("shadrune - "));
         app.session.modified = true;
         assert!(app.window_title().ends_with(" *"));
         assert_eq!(app.session.pkg.name, package_name);
-        let about = crate::menus::list(&app).as_array().unwrap().iter().find(|i| i["id"] == "ui.about").unwrap().clone();
+        let about = crate::menus::list(&app, &egui::Context::default()).as_array().unwrap().iter().find(|i| i["id"] == "ui.about").unwrap().clone();
         assert_eq!(about["label"], "About shadrune...");
     }
 
     #[test]
     fn invalid_host_icon_is_omitted_without_reusing_the_upstream_icon() {
         let ctx = egui::Context::default();
-        let _ = texture(&ctx, ICON_PNG);
+        let _ = texture(&ctx, ICON_PNG.unwrap_or_default());
         assert!(texture(&ctx, b"invalid PNG").is_none());
         assert!(texture(&ctx, b"").is_none());
     }
