@@ -15,27 +15,48 @@ pub fn main_toolbar(app: &mut MaterialCraftApp, ui: &mut Ui) {
             ui.spacing_mut().item_spacing.x = 2.0;
             let (u, r) = (crate::menus::enabled(app, "edit.undo"), crate::menus::enabled(app, "edit.redo"));
             let modality = crate::shell::modality::Modality::capture(app, &ctx);
-            let mut b = |ui: &mut Ui, ic: &str, tip: &str, id: &str, on: bool| {
-                let r = ui.add_enabled_ui(on && modality.allows(id), |ui| crate::widgets::icon_button(ui, ic, tip, false, 24.0)).inner;
-                if r.clicked() {
-                    crate::menus::invoke(app, &ctx, id);
-                }
-            };
-            b(ui, icon::FILE_PLUS, tr("New graph... (Ctrl+N)"), "ui.newGraph", true);
-            b(ui, icon::FOLDER_OPEN, tr("Open package... (Ctrl+O)"), "file.open", true);
-            b(ui, icon::FLOPPY_DISK, tr("Save (Ctrl+S)"), "file.save", true);
-            ui.add_space(6.0);
-            b(ui, icon::ARROW_U_UP_LEFT, tr("Undo (Ctrl+Z)"), "edit.undo", u);
-            b(ui, icon::ARROW_U_UP_RIGHT, tr("Redo (Ctrl+Y)"), "edit.redo", r);
-            ui.add_space(6.0);
-            b(ui, icon::EXPORT, tr("Export outputs... (Ctrl+Shift+E)"), "ui.export", true);
-            // The branding needs its own room after the commands. A narrow window drops it before
-            // it would push the commands out of view; every command stays reachable.
+            // The branding needs its own room after the commands. When it no longer fits it drops
+            // first; when even the commands do not fit, the command strip scrolls, so every
+            // command stays reachable at any width.
+            const COMMAND_BUTTON: f32 = 24.0;
+            const COMMAND_COUNT: usize = 6;
+            const COMMAND_SPACER: f32 = 6.0;
             let name = app.display_name();
             let font = egui::TextStyle::Body.resolve(ui.style());
             let name_width = ui.painter().layout_no_wrap(name.to_owned(), font, tk.accent).size().x;
             let branding_width = name_width + 20.0 + ui.spacing().item_spacing.x;
-            if ui.available_width() >= branding_width {
+            // Six buttons, the two spacers between the command groups, and a gap between each pair
+            // of the eight items. Exact because `icon_button` allocates its fixed square.
+            let commands_width =
+                COMMAND_COUNT as f32 * COMMAND_BUTTON + 2.0 * COMMAND_SPACER + (COMMAND_COUNT + 1) as f32 * ui.spacing().item_spacing.x;
+            let available = ui.available_width();
+            let show_branding = available - commands_width >= branding_width;
+            let strip_width = if show_branding { available - branding_width } else { available };
+            ui.allocate_ui_with_layout(egui::vec2(strip_width, ui.available_height()), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                let scroll = egui::ScrollArea::horizontal()
+                    .id_salt("main_toolbar_commands")
+                    .min_scrolled_width(0.0)
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+                scroll.show(ui, |ui| {
+                    ui.horizontal_centered(|ui| {
+                        let mut b = |ui: &mut Ui, ic: &str, tip: &str, id: &str, on: bool| {
+                            let r = ui.add_enabled_ui(on && modality.allows(id), |ui| crate::widgets::icon_button(ui, ic, tip, false, 24.0)).inner;
+                            if r.clicked() {
+                                crate::menus::invoke(app, &ctx, id);
+                            }
+                        };
+                        b(ui, icon::FILE_PLUS, tr("New graph... (Ctrl+N)"), "ui.newGraph", true);
+                        b(ui, icon::FOLDER_OPEN, tr("Open package... (Ctrl+O)"), "file.open", true);
+                        b(ui, icon::FLOPPY_DISK, tr("Save (Ctrl+S)"), "file.save", true);
+                        ui.add_space(6.0);
+                        b(ui, icon::ARROW_U_UP_LEFT, tr("Undo (Ctrl+Z)"), "edit.undo", u);
+                        b(ui, icon::ARROW_U_UP_RIGHT, tr("Redo (Ctrl+Y)"), "edit.redo", r);
+                        ui.add_space(6.0);
+                        b(ui, icon::EXPORT, tr("Export outputs... (Ctrl+Shift+E)"), "ui.export", true);
+                    });
+                });
+            });
+            if show_branding {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(RichText::new(name).strong().color(tk.accent));
                     crate::branding::icon(ui, app.services.branding, 20.0);
@@ -131,6 +152,15 @@ mod tests {
         let narrow = harness_at(220.0, |_| {});
         assert!(narrow.query_by_label("MaterialCraft").is_none(), "a narrow toolbar hides the branding before a command");
         assert_eq!(narrow.get_all(By::new().role(egui::accesskit::Role::Button)).count(), 6, "every command button stays");
+    }
+
+    #[test]
+    fn toolbar_scrolls_the_commands_when_they_do_not_fit() {
+        // Narrower than the command strip itself: the branding is gone and the commands scroll
+        // instead of being clipped, so each one stays reachable.
+        let very_narrow = harness_at(120.0, |_| {});
+        assert!(very_narrow.query_by_label("MaterialCraft").is_none(), "no room for the branding");
+        assert_eq!(very_narrow.get_all(By::new().role(egui::accesskit::Role::Button)).count(), 6, "the command strip scrolls, keeping every command");
     }
 
     #[test]
