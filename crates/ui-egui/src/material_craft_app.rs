@@ -66,8 +66,8 @@ pub struct MaterialCraftApp {
     /// Release checks and the update prompt (desktop only)
     #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     pub(crate) updates_rt: crate::updates_ui::Runtime,
-    /// Native file dialogs (desktop only)
-    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+    /// Native file dialogs (desktop and OpenHarmony host hook)
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) dialogs: crate::native_dialogs::Dialogs,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) material_export_job: Option<std::sync::mpsc::Receiver<Result<Value, String>>>,
@@ -111,6 +111,17 @@ impl MaterialCraftApp {
         self.services.branding.map_or_else(|| crate::os_window::name_for(crate::os_window::identity()), |branding| branding.name)
     }
 
+    /// Opens an external URL through `Services::open_url` when supplied, otherwise via egui.
+    pub(crate) fn open_url(&mut self, ctx: &egui::Context, url: &str) {
+        if let Some(open) = self.services.open_url.as_ref() {
+            if let Err(error) = open(url) {
+                self.toast(error, true);
+            }
+        } else {
+            ctx.open_url(egui::OpenUrl::new_tab(url));
+        }
+    }
+
     /// Hosts can set services after constructing the app. Keep the framework's dialogs in step
     /// while preserving its file service and generation across ordinary frames.
     pub(crate) fn refresh_framework_identity(&mut self) {
@@ -142,9 +153,12 @@ impl MaterialCraftApp {
         app.ui.windows.home = app.ui.prefs.show_home;
         #[cfg(not(target_arch = "wasm32"))]
         app.thumbs.enable_persistence(app.ui.prefs.library_cache);
-        #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+        #[cfg(not(target_arch = "wasm32"))]
         {
             app.dialogs = crate::native_dialogs::attached(&cc.egui_ctx);
+        }
+        #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+        {
             // The framework's file picks (Browse on the AI Agents page) go to native panels shown by `ui`
             let ctx = cc.egui_ctx.clone();
             let (files, panels) = craft_dialogs::service::FileService::new(craft_dialogs::Wake::new(move || ctx.request_repaint()));
@@ -203,7 +217,7 @@ impl MaterialCraftApp {
             styled: None,
             #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
             updates_rt: crate::updates_ui::Runtime::default(),
-            #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+            #[cfg(not(target_arch = "wasm32"))]
             dialogs: crate::native_dialogs::unattached(),
             #[cfg(not(target_arch = "wasm32"))]
             material_export_job: None,
@@ -615,7 +629,7 @@ impl MaterialCraftApp {
         control::poll(self, ctx);
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.window_title()));
         web_files::poll(self);
-        #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+        #[cfg(not(target_arch = "wasm32"))]
         crate::native_dialogs::poll(self);
         #[cfg(not(target_arch = "wasm32"))]
         crate::export::poll(self, ctx);

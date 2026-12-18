@@ -71,6 +71,7 @@ fn left_rail(app: &mut MaterialCraftApp, ui: &mut Ui) {
                 crate::menus::invoke(app, ui.ctx(), "file.open");
             }
 
+            let mut open_link: Option<&'static str> = None;
             for (heading, links) in LINKS {
                 ui.add_space(18.0);
                 ui.label(RichText::new(tr(heading).to_uppercase()).small().strong().color(tokens.text_dim));
@@ -78,10 +79,15 @@ fn left_rail(app: &mut MaterialCraftApp, ui: &mut Ui) {
                     if app.services.branding.is_some() && matches!(*id, "ui.help.discord" | "ui.help.apps") {
                         continue;
                     }
-                    if let Some(url) = crate::help_links::url(id) {
-                        ui.hyperlink_to(tr(label), url);
+                    if let Some(url) = crate::help_links::url(id)
+                        && ui.link(tr(label)).clicked()
+                    {
+                        open_link = Some(url);
                     }
                 }
+            }
+            if let Some(url) = open_link {
+                app.open_url(ui.ctx(), url);
             }
         });
     });

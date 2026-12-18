@@ -7,6 +7,6 @@ use materialcraft_render::Scene;
 pub(super) struct FrameScene {
     pub scene: Arc<Scene>,
     pub view: View3d,
-    #[cfg(any(test, all(not(target_arch = "wasm32"), not(target_env = "ohos"))))]
+    #[cfg(any(test, not(target_arch = "wasm32")))]
     pub label: String,
 }

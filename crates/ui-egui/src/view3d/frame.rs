@@ -343,7 +343,7 @@ pub(super) fn shown_view(app: &MaterialCraftApp) -> &View3d {
     app.view3d.shown_scene.as_ref().map_or(&app.session.view3d, |frame| &frame.view)
 }
 
-#[cfg(any(test, all(not(target_arch = "wasm32"), not(target_env = "ohos"))))]
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub(super) fn shown_label(app: &MaterialCraftApp) -> String {
     app.view3d.shown_scene.as_ref().map_or_else(|| super::scene_label(app), |frame| frame.label.clone())
 }
@@ -367,7 +367,7 @@ fn inputs(app: &mut MaterialCraftApp, supersample: u32, resting: bool) -> Option
         FrameScene {
             scene,
             view,
-            #[cfg(any(test, all(not(target_arch = "wasm32"), not(target_env = "ohos"))))]
+            #[cfg(any(test, not(target_arch = "wasm32")))]
             label: super::scene_label(app),
         },
         light,

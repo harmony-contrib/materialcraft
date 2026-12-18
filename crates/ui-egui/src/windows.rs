@@ -142,6 +142,7 @@ fn about(app: &mut MaterialCraftApp, ctx: &egui::Context) {
     let nightly = identity == crate::os_window::LaunchIdentity::NightlyV1;
     let name = app.display_name();
     let title = tr("About MaterialCraft").replace("MaterialCraft", name);
+    let mut open_link: Option<&'static str> = None;
     modal(ctx, "about", &title, &mut open, vec2(400.0, 260.0), |ui| {
         let tk = Tokens::get(ui.ctx());
         ui.vertical_centered(|ui| {
@@ -160,17 +161,26 @@ fn about(app: &mut MaterialCraftApp, ctx: &egui::Context) {
             } else {
                 ui.label(tr("An open-source Crafting App by the ArtCraft team and community."));
                 ui.add_space(6.0);
-                ui.hyperlink_to("getartcraft.com/apps/materialcraft", "https://getartcraft.com/apps/materialcraft");
-                ui.hyperlink_to("discord.gg/artcraft", "https://discord.gg/artcraft");
+                if ui.link("getartcraft.com/apps/materialcraft").clicked() {
+                    open_link = Some("https://getartcraft.com/apps/materialcraft");
+                }
+                if ui.link("discord.gg/artcraft").clicked() {
+                    open_link = Some("https://discord.gg/artcraft");
+                }
             }
             if nightly {
                 // Opens only after a click. No diagnostics, paths or documents are sent automatically.
-                ui.hyperlink_to(tr("Report a problem"), "https://github.com/storytold/materialcraft/issues/new");
+                if ui.link(tr("Report a problem")).clicked() {
+                    open_link = Some("https://github.com/storytold/materialcraft/issues/new");
+                }
             }
             ui.add_space(6.0);
             ui.label(RichText::new("MIT OR Apache-2.0").size(11.0).color(tk.text_dim));
         });
     });
+    if let Some(url) = open_link {
+        app.open_url(ctx, url);
+    }
     if !open {
         app.ui.windows.about = false;
     }
@@ -281,7 +291,6 @@ pub fn function_summary(app: &mut MaterialCraftApp, ui: &mut Ui, node: NodeId, p
 /// Authoring and published material formats offered by File ▸ Open.
 pub const OPEN_EXTS: &[&str] = &["sbs", "mcraft", "mcmat"];
 
-#[cfg(not(target_env = "ohos"))]
 pub(crate) fn package_filters(open: bool, archive: bool) -> Vec<(&'static str, &'static [&'static str])> {
     let mut filters: Vec<(&str, &[&str])> = vec![("SBS XML Package (*.sbs)", &["sbs"]), ("MaterialCraft Project (*.mcraft)", &["mcraft"])];
     if archive {
@@ -294,9 +303,9 @@ pub(crate) fn package_filters(open: bool, archive: bool) -> Vec<(&'static str, &
     filters
 }
 
-#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
-pub(crate) fn package_dialog(open: bool, archive: bool) -> craft_dialogs::FileDialog {
-    let mut dialog = if open { craft_dialogs::FileDialog::open() } else { craft_dialogs::FileDialog::save() };
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn package_dialog(open: bool, archive: bool) -> crate::native_dialogs::FileDialog {
+    let mut dialog = if open { crate::native_dialogs::FileDialog::open() } else { crate::native_dialogs::FileDialog::save() };
     for (name, extensions) in package_filters(open, archive) {
         dialog = dialog.filter(name, extensions);
     }
@@ -304,9 +313,9 @@ pub(crate) fn package_dialog(open: bool, archive: bool) -> craft_dialogs::FileDi
     dialog
 }
 
-#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
-fn resource_dialog(vector: bool) -> craft_dialogs::FileDialog {
-    let mut dialog = craft_dialogs::FileDialog::open();
+#[cfg(not(target_arch = "wasm32"))]
+fn resource_dialog(vector: bool) -> crate::native_dialogs::FileDialog {
+    let mut dialog = crate::native_dialogs::FileDialog::open();
     for (label, extensions) in resource_filters(vector) {
         dialog = dialog.filter(label, extensions);
     }
@@ -314,7 +323,6 @@ fn resource_dialog(vector: bool) -> craft_dialogs::FileDialog {
     dialog
 }
 
-#[cfg(not(target_env = "ohos"))]
 pub(crate) fn resource_filters(vector: bool) -> Vec<(String, &'static [&'static str])> {
     use materialcraft_engine::formats::{BITMAP_FORMATS, VECTOR_FORMATS};
     let formats = if vector { VECTOR_FORMATS } else { BITMAP_FORMATS };
@@ -337,16 +345,11 @@ pub(crate) fn import_resource_into(app: &mut MaterialCraftApp, ctx: &egui::Conte
         return;
     }
 
-    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+    #[cfg(not(target_arch = "wasm32"))]
     {
         let _ = ctx;
         let then = crate::native_dialogs::Then::ImportResource { document: app.session.document_id, vector, folder: folder.to_string() };
         crate::native_dialogs::ask(app, resource_dialog(vector), then);
-    }
-    #[cfg(target_env = "ohos")]
-    {
-        let _ = (ctx, vector, folder);
-        host_files(app);
     }
     #[cfg(target_arch = "wasm32")]
     crate::web_files::import_resource(ctx, app.session.document_id, vector, folder);
@@ -389,25 +392,7 @@ pub fn file_action(app: &mut MaterialCraftApp, ctx: &egui::Context, id: &str) ->
         _ => {}
     }
 
-    #[cfg(target_env = "ohos")]
-    {
-        let _ = ctx;
-        match id {
-            "file.open"
-            | "file.save"
-            | "file.saveAs"
-            | "file.saveCopyAs"
-            | "file.exportMaterial"
-            | "file.sendToTextureCraft"
-            | "file.importBitmap"
-            | "file.importVector" => {
-                host_files(app);
-                true
-            }
-            _ => false,
-        }
-    }
-    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+    #[cfg(not(target_arch = "wasm32"))]
     {
         use crate::native_dialogs::{self, Then};
         match id {
@@ -424,6 +409,11 @@ pub fn file_action(app: &mut MaterialCraftApp, ctx: &egui::Context, id: &str) ->
                 true
             }
             "file.sendToTextureCraft" => {
+                #[cfg(target_env = "ohos")]
+                {
+                    host_files(app);
+                }
+                #[cfg(not(target_env = "ohos"))]
                 if app.run("file.sendToTextureCraft", json!({})).is_some() {
                     app.toast(tr("Sent to TextureCraft: find it on the shelf under My smart materials"), false);
                 }

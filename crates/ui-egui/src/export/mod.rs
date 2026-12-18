@@ -164,11 +164,8 @@ fn image_options(app: &mut MaterialCraftApp, ui: &mut Ui, settings: &mut ExportS
         {
             form_label(ui, tr("Destination"));
             if path_field(ui, &mut settings.destination, width) {
-                #[cfg(not(target_env = "ohos"))]
-                {
-                    let tab = app.ui.export_tab;
-                    crate::native_dialogs::ask(app, craft_dialogs::FileDialog::folder(), crate::native_dialogs::Then::ExportDestination(tab));
-                }
+                let tab = app.ui.export_tab;
+                crate::native_dialogs::ask(app, crate::native_dialogs::FileDialog::folder(), crate::native_dialogs::Then::ExportDestination(tab));
             }
             ui.end_row();
         }
@@ -242,12 +239,7 @@ pub(super) fn path_field(ui: &mut Ui, path: &mut String, width: f32) -> bool {
     ui.horizontal(|ui| {
         let field = ui.add(egui::TextEdit::singleline(path).desired_width(width - 34.0));
         crate::widgets::name(&field, egui::Role::TextInput, "Destination");
-        #[cfg(not(target_env = "ohos"))]
-        {
-            crate::widgets::icon_button(ui, icon::FOLDER_OPEN, tr("Choose..."), false, 22.0).clicked()
-        }
-        #[cfg(target_env = "ohos")]
-        false
+        crate::widgets::icon_button(ui, icon::FOLDER_OPEN, tr("Choose..."), false, 22.0).clicked()
     })
     .inner
 }

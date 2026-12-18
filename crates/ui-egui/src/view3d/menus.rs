@@ -13,8 +13,12 @@ use crate::theme::Tokens;
 
 pub(super) fn show(app: &mut MaterialCraftApp, ui: &mut Ui) {
     let tokens = Tokens::get(ui.ctx());
-    egui::Frame::NONE.fill(tokens.panel).inner_margin(egui::Margin::symmetric(4, 1)).show(ui, |ui| {
-        egui::MenuBar::new().ui(ui, |ui| {
+    egui::Frame::NONE.fill(tokens.row).stroke(egui::Stroke::new(1.0, tokens.separator)).inner_margin(egui::Margin::symmetric(6, 2)).show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.label(egui::RichText::new(format!("{} {}", egui_phosphor::regular::CUBE, tr("3D View"))).small().strong().color(tokens.text_dim))
+                .on_hover_text(tr("3D viewport controls"));
+            ui.separator();
             ui.menu_button(tr("Scene"), |ui| scene(app, ui));
             ui.menu_button(tr("Materials"), |ui| materials(app, ui));
             ui.menu_button(tr("Lights"), |ui| {
@@ -96,7 +100,7 @@ fn scene(app: &mut MaterialCraftApp, ui: &mut Ui) {
         app.run("view.2d", json!({"uv": uv}));
     }
 
-    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+    #[cfg(not(target_arch = "wasm32"))]
     {
         ui.separator();
         for (label, with_mesh) in [("Load State File...", false), ("Load State File With Mesh...", true)] {
@@ -116,7 +120,7 @@ fn scene(app: &mut MaterialCraftApp, ui: &mut Ui) {
         ui.close();
     }
 
-    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+    #[cfg(not(target_arch = "wasm32"))]
     {
         ui.separator();
         if ui.button(tr("Export Tessellated Geometry...")).clicked() {

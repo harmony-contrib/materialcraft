@@ -194,16 +194,8 @@ pub(crate) fn save_then(app: &mut MaterialCraftApp, ctx: &Context, action: Guard
     #[cfg(not(target_arch = "wasm32"))]
     {
         if !crate::windows::has_local_path(app) {
-            #[cfg(not(target_env = "ohos"))]
-            {
-                app.awaiting_save = Some(action);
-                crate::native_dialogs::save_before_action(app);
-            }
-            #[cfg(target_env = "ohos")]
-            {
-                app.pending_load = None;
-                crate::windows::host_files(app);
-            }
+            app.awaiting_save = Some(action);
+            crate::native_dialogs::save_before_action(app);
             return;
         }
 
@@ -225,7 +217,6 @@ fn run_if_saved(app: &mut MaterialCraftApp, action: Guarded) {
 }
 
 /// The Save dialog of a held action has answered: run the action when `saved`, otherwise drop it
-#[cfg(not(target_env = "ohos"))]
 pub(crate) fn finish_save_dialog(app: &mut MaterialCraftApp, saved: bool) {
     let Some(action) = app.awaiting_save.take() else { return };
     if saved {

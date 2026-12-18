@@ -20,7 +20,6 @@ pub(super) fn show(app: &mut MaterialCraftApp, ui: &mut Ui, settings: &mut Expor
             super::form_label(ui, tr("Destination"));
             let path = if tab == ExportTab::Mcmat { &mut material.archive } else { &mut material.folder };
             if super::path_field(ui, path, width) {
-                #[cfg(not(target_env = "ohos"))]
                 ask_destination(app, tab, &material.root);
             }
             ui.end_row();
@@ -57,16 +56,16 @@ pub(super) fn show(app: &mut MaterialCraftApp, ui: &mut Ui, settings: &mut Expor
 }
 
 /// A folder for MaterialX, an archive path for MCMAT
-#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+#[cfg(not(target_arch = "wasm32"))]
 fn ask_destination(app: &mut MaterialCraftApp, tab: ExportTab, root: &str) {
     use materialcraft_engine::formats::material::MATERIAL_EXT;
 
     let dialog = if tab == ExportTab::Mcmat {
         let graph = root.rsplit('/').next().unwrap_or(root);
         let file = format!("{}.{MATERIAL_EXT}", materialcraft_engine::formats::safe_file_name(graph));
-        craft_dialogs::FileDialog::save().file_name(file).filter("MaterialCraft material", &[MATERIAL_EXT])
+        crate::native_dialogs::FileDialog::save().file_name(file).filter("MaterialCraft material", &[MATERIAL_EXT])
     } else {
-        craft_dialogs::FileDialog::folder()
+        crate::native_dialogs::FileDialog::folder()
     };
     crate::native_dialogs::ask(app, dialog, crate::native_dialogs::Then::ExportDestination(tab));
 }

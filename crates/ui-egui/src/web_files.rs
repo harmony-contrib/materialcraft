@@ -103,19 +103,14 @@ fn mesh(app: &mut MaterialCraftApp, name: &str, bytes: &[u8]) {
     }
 }
 
-/// 3D view ▸ Scene ▸ Load mesh: a native dialog on the desktop, the file picker in the browser
+/// 3D view ▸ Scene ▸ Load mesh: a native dialog on the desktop/OpenHarmony, the file picker in the browser
 pub fn load_mesh(app: &mut MaterialCraftApp, ctx: &egui::Context) {
-    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+    #[cfg(not(target_arch = "wasm32"))]
     {
         let _ = ctx;
-        let dialog = craft_dialogs::FileDialog::open().filter("Meshes", materialcraft_engine::formats::mesh::MESH_EXTENSIONS);
+        let dialog = crate::native_dialogs::FileDialog::open().filter("Meshes", materialcraft_engine::formats::mesh::MESH_EXTENSIONS);
         let then = crate::native_dialogs::Then::LoadMesh { document: app.session.document_id };
         crate::native_dialogs::ask(app, dialog, then);
-    }
-    #[cfg(target_env = "ohos")]
-    {
-        let _ = ctx;
-        app.toast("Open mesh files through the host application.", true);
     }
     #[cfg(target_arch = "wasm32")]
     {

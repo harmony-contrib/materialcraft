@@ -13,11 +13,11 @@ pub(super) fn copy_render(app: &mut MaterialCraftApp, context: &egui::Context) {
 }
 
 /// Ask where to save the shown frame: PNG (the default), OpenEXR or TGA, named after the package
-#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn save_render(app: &mut MaterialCraftApp) {
     let Some(frame) = app.view3d.shown.clone() else { return };
 
-    let dialog = craft_dialogs::FileDialog::save()
+    let dialog = crate::native_dialogs::FileDialog::save()
         .file_name(render_file_name(&app.session.pkg.name))
         .filter("PNG", &["png"])
         .filter("OpenEXR", &["exr"])
@@ -26,26 +26,26 @@ pub(super) fn save_render(app: &mut MaterialCraftApp) {
 }
 
 /// The Save Render dialog's default name: the package name, sanitized, with `-3d.png`
-#[cfg(any(all(not(target_arch = "wasm32"), not(target_env = "ohos")), test))]
+#[cfg(any(not(target_arch = "wasm32"), test))]
 pub(crate) fn render_file_name(package: &str) -> String {
     format!("{}-3d.png", materialcraft_engine::formats::safe_file_name(package))
 }
 
 /// The browser has no file dialog for a render: the frame goes to the clipboard instead
-#[cfg(any(target_arch = "wasm32", target_env = "ohos"))]
+#[cfg(target_arch = "wasm32")]
 pub(super) fn save_render(app: &mut MaterialCraftApp) {
     app.toast(tr("Saving a render needs the desktop app; copy it to the clipboard instead"), true);
 }
 
 /// Ask where to save the mesh the view shows, raised by the height output when it is, as an OBJ file
-#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn export_geometry(app: &mut MaterialCraftApp) {
     let Some(mesh) = displayed_mesh(app) else {
         app.toast(tr("The 3D view has not drawn a mesh yet"), true);
         return;
     };
     let name = format!("{}.obj", materialcraft_engine::formats::safe_file_name(&super::frame::shown_label(app)));
-    let dialog = craft_dialogs::FileDialog::save().file_name(name).filter("Wavefront OBJ", &["obj"]);
+    let dialog = crate::native_dialogs::FileDialog::save().file_name(name).filter("Wavefront OBJ", &["obj"]);
     crate::native_dialogs::ask(app, dialog, crate::native_dialogs::Then::ExportGeometry(mesh));
 }
 
@@ -55,17 +55,17 @@ pub(crate) fn displayed_mesh(app: &MaterialCraftApp) -> Option<std::sync::Arc<ma
 }
 
 /// Ask where to save the view's state
-#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn save_state(app: &mut MaterialCraftApp) {
     let extension = materialcraft_engine::VIEW_STATE_EXTENSION;
-    let dialog = craft_dialogs::FileDialog::save().file_name(format!("3d-view.{extension}")).filter(tr("3D view state"), &[extension]);
+    let dialog = crate::native_dialogs::FileDialog::save().file_name(format!("3d-view.{extension}")).filter(tr("3D view state"), &[extension]);
     crate::native_dialogs::ask(app, dialog, crate::native_dialogs::Then::SaveViewState);
 }
 
 /// Ask for a saved state to apply; `with_mesh` also switches to the mesh it was saved with
-#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn load_state(app: &mut MaterialCraftApp, with_mesh: bool) {
-    let dialog = craft_dialogs::FileDialog::open().filter(tr("3D view state"), &[materialcraft_engine::VIEW_STATE_EXTENSION]);
+    let dialog = crate::native_dialogs::FileDialog::open().filter(tr("3D view state"), &[materialcraft_engine::VIEW_STATE_EXTENSION]);
     crate::native_dialogs::ask(app, dialog, crate::native_dialogs::Then::LoadViewState { with_mesh });
 }
 

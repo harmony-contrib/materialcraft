@@ -1,13 +1,78 @@
 //! The desktop's file dialogs: queued on [`craft_dialogs::Dialogs`], shown at the end of a frame and answered on a later one
 
-use craft_dialogs::{Answer, FileDialog};
+#[cfg(not(target_env = "ohos"))]
+use craft_dialogs::Answer;
+#[cfg(not(target_env = "ohos"))]
+pub(crate) use craft_dialogs::FileDialog;
 use materialcraft_engine::image::Image;
 use serde_json::{Value, json};
 
 use crate::MaterialCraftApp;
 use crate::i18n::tr;
 
+#[cfg(not(target_env = "ohos"))]
 pub(crate) type Dialogs = craft_dialogs::Dialogs<Then>;
+
+#[cfg(target_env = "ohos")]
+#[derive(Clone, Debug)]
+pub(crate) struct FileDialog {
+    request: crate::FileDialogRequest,
+}
+
+#[cfg(target_env = "ohos")]
+impl FileDialog {
+    pub(crate) fn open() -> Self {
+        Self::with_kind(crate::FileDialogKind::Open)
+    }
+
+    pub(crate) fn save() -> Self {
+        Self::with_kind(crate::FileDialogKind::Save)
+    }
+
+    pub(crate) fn folder() -> Self {
+        Self::with_kind(crate::FileDialogKind::Folder)
+    }
+
+    fn with_kind(kind: crate::FileDialogKind) -> Self {
+        Self { request: crate::FileDialogRequest { kind, title: None, filters: Vec::new(), directory: None, file_name: None } }
+    }
+
+    pub(crate) fn file_name(mut self, name: impl Into<String>) -> Self {
+        self.request.file_name = Some(name.into());
+        self
+    }
+
+    pub(crate) fn filter(mut self, name: impl Into<String>, extensions: &[&str]) -> Self {
+        self.request.filters.push(crate::FileDialogFilter {
+            name: name.into(),
+            extensions: extensions.iter().map(|ext| ext.trim_start_matches('.').to_ascii_lowercase()).collect(),
+        });
+        self
+    }
+
+    fn into_request(self) -> crate::FileDialogRequest {
+        self.request
+    }
+}
+
+#[cfg(target_env = "ohos")]
+#[derive(Default)]
+pub(crate) struct Dialogs {
+    pending: Vec<(std::sync::mpsc::Receiver<crate::FileDialogAnswer>, Then)>,
+}
+
+#[cfg(target_env = "ohos")]
+impl Dialogs {
+    pub(crate) fn is_open(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
+    pub(crate) fn queued(&self) -> usize {
+        self.pending.len()
+    }
+
+    pub(crate) fn raise(&mut self) {}
+}
 
 /// What the app does with an answered dialog
 pub(crate) enum Then {
@@ -63,13 +128,28 @@ impl GraphRef {
 
 /// A queue for an app that has no window to wake yet (offscreen snapshots and tests)
 pub(crate) fn unattached() -> Dialogs {
-    craft_dialogs::Dialogs::new(craft_dialogs::Wake::none())
+    #[cfg(not(target_env = "ohos"))]
+    {
+        craft_dialogs::Dialogs::new(craft_dialogs::Wake::none())
+    }
+    #[cfg(target_env = "ohos")]
+    {
+        Dialogs::default()
+    }
 }
 
 /// A queue whose answers wake the window
 pub(crate) fn attached(ctx: &egui::Context) -> Dialogs {
-    let ctx = ctx.clone();
-    craft_dialogs::Dialogs::new(craft_dialogs::Wake::new(move || ctx.request_repaint()))
+    #[cfg(not(target_env = "ohos"))]
+    {
+        let ctx = ctx.clone();
+        craft_dialogs::Dialogs::new(craft_dialogs::Wake::new(move || ctx.request_repaint()))
+    }
+    #[cfg(target_env = "ohos")]
+    {
+        let _ = ctx;
+        Dialogs::default()
+    }
 }
 
 /// Queue a dialog unless one is already open or waiting, in which case the open one comes forward
@@ -77,7 +157,24 @@ pub(crate) fn ask(app: &mut MaterialCraftApp, dialog: FileDialog, then: Then) {
     if app.dialogs.is_open() || app.dialogs.queued() > 0 {
         app.dialogs.raise();
     } else {
+        dispatch(app, dialog, then);
+    }
+}
+
+fn dispatch(app: &mut MaterialCraftApp, dialog: FileDialog, then: Then) {
+    #[cfg(not(target_env = "ohos"))]
+    {
         app.dialogs.ask(dialog, then);
+    }
+    #[cfg(target_env = "ohos")]
+    {
+        let Some(handler) = app.services.file_dialog.as_ref() else {
+            cancelled(app, then);
+            crate::windows::host_files(app);
+            return;
+        };
+        let rx = handler(dialog.into_request());
+        app.dialogs.pending.push((rx, then));
     }
 }
 
@@ -99,7 +196,7 @@ pub(crate) fn save_package(app: &mut MaterialCraftApp, copy: bool) {
 /// Help ▸ Export log: ask where to write a diagnostic event log
 pub(crate) fn export_log(app: &mut MaterialCraftApp) {
     let text = log_for_export(&app.session);
-    let dialog = craft_dialogs::FileDialog::save().file_name("materialcraft-log.txt").filter(tr("Text"), &["txt"]);
+    let dialog = FileDialog::save().file_name("materialcraft-log.txt").filter(tr("Text"), &["txt"]);
     ask(app, dialog, Then::ExportLog(text));
 }
 
@@ -130,7 +227,7 @@ fn log_for_export(session: &materialcraft_engine::Session) -> String {
 pub(crate) fn save_before_action(app: &mut MaterialCraftApp) {
     let then = Then::SavePackage { document: app.session.document_id, copy: false, before_action: true };
     let dialog = save_dialog(app);
-    app.dialogs.ask(dialog, then);
+    dispatch(app, dialog, then);
 }
 
 /// Apply the answers that arrived since the last frame. Call once per frame
@@ -141,6 +238,7 @@ pub(crate) fn poll(app: &mut MaterialCraftApp) {
     app.agent_input = agent_input;
 }
 
+#[cfg(not(target_env = "ohos"))]
 fn poll_answers(app: &mut MaterialCraftApp) {
     for (then, answer) in app.dialogs.take_answers() {
         match answer {
@@ -151,6 +249,34 @@ fn poll_answers(app: &mut MaterialCraftApp) {
             Answer::Saved { path, .. } => chosen(app, then, &path),
             Answer::Cancelled | Answer::Message(_) => cancelled(app, then),
             Answer::Unavailable(why) => {
+                app.toast(format!("{}: {why}", tr("The file dialog could not be shown")), true);
+                cancelled(app, then);
+            }
+        }
+    }
+}
+
+#[cfg(target_env = "ohos")]
+fn poll_answers(app: &mut MaterialCraftApp) {
+    if app.dialogs.pending.is_empty() {
+        return;
+    }
+    let pending = std::mem::take(&mut app.dialogs.pending);
+    let mut ready = Vec::new();
+    for (rx, then) in pending {
+        match rx.try_recv() {
+            Ok(answer) => ready.push((then, answer)),
+            Err(std::sync::mpsc::TryRecvError::Empty) => app.dialogs.pending.push((rx, then)),
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => ready.push((then, Ok(Vec::new()))),
+        }
+    }
+    for (then, answer) in ready {
+        match answer {
+            Ok(paths) => match paths.into_iter().next() {
+                Some(path) => chosen(app, then, &path),
+                None => cancelled(app, then),
+            },
+            Err(why) => {
                 app.toast(format!("{}: {why}", tr("The file dialog could not be shown")), true);
                 cancelled(app, then);
             }
@@ -280,6 +406,6 @@ fn save_image(app: &mut MaterialCraftApp, image: &Image, path: &std::path::Path)
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_env = "ohos")))]
 #[path = "native_dialogs.test.rs"]
 mod tests;

@@ -272,11 +272,11 @@ pub fn invoke(app: &mut MaterialCraftApp, ctx: &egui::Context, id: &str) {
         "graph.cook" if app.cooker.suspended => {}
         "ui.pluginManager" => app.ui.windows.plugin_manager = true,
         "ui.view.toolbar" => app.ui.prefs.show_toolbar = !app.ui.prefs.show_toolbar,
-        #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+        #[cfg(not(target_arch = "wasm32"))]
         "ui.help.exportLog" => crate::native_dialogs::export_log(app),
         _ => {
             if let Some(url) = crate::help_links::url(id) {
-                ctx.open_url(egui::OpenUrl::new_tab(url));
+                app.open_url(ctx, url);
                 return;
             }
 

@@ -16,11 +16,11 @@ pub(super) fn show(app: &mut MaterialCraftApp, ui: &mut Ui, shown: Option<&Shown
     let tokens = Tokens::get(ui.ctx());
     egui::Frame::NONE.fill(tokens.panel).inner_margin(egui::Margin::symmetric(6, 3)).show(ui, |ui| {
         ui.horizontal(|ui| {
-            #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+            #[cfg(not(target_arch = "wasm32"))]
             background_image(app, ui);
 
             ui.add_enabled_ui(shown.is_some(), |ui| {
-                #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+                #[cfg(not(target_arch = "wasm32"))]
                 if crate::widgets::icon_button(ui, icon::FLOPPY_DISK, tr("Save image..."), false, BUTTON_SIDE).clicked() {
                     super::save_image(app);
                 }
@@ -49,7 +49,7 @@ pub(super) fn show(app: &mut MaterialCraftApp, ui: &mut Ui, shown: Option<&Shown
 }
 
 /// Choose an image file to draw behind transparent pixels, or remove the one in use
-#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+#[cfg(not(target_arch = "wasm32"))]
 fn background_image(app: &mut MaterialCraftApp, ui: &mut Ui) {
     let in_use = app.session.view2d.background.is_some();
     let tooltip = if in_use { tr("Remove the background image") } else { tr("Background image...") };
@@ -60,7 +60,8 @@ fn background_image(app: &mut MaterialCraftApp, ui: &mut Ui) {
     if in_use {
         app.run("view.2d", json!({"background": serde_json::Value::Null}));
     } else {
-        let dialog = craft_dialogs::FileDialog::open().filter("Images", &["png", "jpg", "jpeg", "tga", "bmp", "tif", "tiff", "exr", "hdr", "dds", "svg"]);
+        let dialog =
+            crate::native_dialogs::FileDialog::open().filter("Images", &["png", "jpg", "jpeg", "tga", "bmp", "tif", "tiff", "exr", "hdr", "dds", "svg"]);
         crate::native_dialogs::ask(app, dialog, crate::native_dialogs::Then::BackgroundImage);
     }
 }

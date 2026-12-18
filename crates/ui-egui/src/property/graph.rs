@@ -122,9 +122,9 @@ fn show_target(app: &mut MaterialCraftApp, ui: &mut Ui, target: materialcraft_en
 
 /// Run a panel command. On the desktop, `ui.pickInputImage` asks for the file first and binds it when the dialog answers
 fn run_or_pick(app: &mut MaterialCraftApp, id: &str, parameters: JsonValue) {
-    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+    #[cfg(not(target_arch = "wasm32"))]
     if id == "ui.pickInputImage" {
-        let dialog = craft_dialogs::FileDialog::open().filter("Images", materialcraft_engine::formats::IMAGE_EXTENSIONS);
+        let dialog = crate::native_dialogs::FileDialog::open().filter("Images", materialcraft_engine::formats::IMAGE_EXTENSIONS);
         let then = crate::native_dialogs::Then::BindInput(parameters, crate::native_dialogs::GraphRef::active(app));
         crate::native_dialogs::ask(app, dialog, then);
         return;
@@ -154,7 +154,7 @@ fn input_previews(ui: &mut Ui, graph: &Graph, resources: &[Resource], emit: &mut
                         }
                     }
                 });
-                #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+                #[cfg(not(target_arch = "wasm32"))]
                 if crate::widgets::icon_button(ui, icon::FOLDER_OPEN, tr("Pick an image file (a mesh map baked in TextureCraft)"), false, 18.0).clicked() {
                     emit("ui.pickInputImage", json!({"identifier": id}));
                 }

@@ -6,7 +6,7 @@
 use crate::MaterialCraftApp;
 
 /// The commands that show a file dialog: behind an open one they bring it forward
-#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+#[cfg(not(target_arch = "wasm32"))]
 const SHOW_A_FILE_DIALOG: &[&str] = &["file.open", "file.saveAs", "file.saveCopyAs", "file.importBitmap", "file.importVector"];
 
 /// What is holding input back
@@ -15,7 +15,7 @@ pub(crate) enum Blocker {
     /// The unsaved-changes prompt, or the Save dialog it opened
     UnsavedPrompt,
     /// A native file dialog on screen or queued
-    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+    #[cfg(not(target_arch = "wasm32"))]
     FileDialog,
     /// The update prompt or the result window of a check
     #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
@@ -31,7 +31,7 @@ impl Blocker {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Blocker::UnsavedPrompt => "the unsaved-changes prompt",
-            #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+            #[cfg(not(target_arch = "wasm32"))]
             Blocker::FileDialog => "a file dialog",
             #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
             Blocker::Update => "an update window",
@@ -43,7 +43,7 @@ impl Blocker {
     /// The menu commands that still run behind this blocker
     fn allowed_commands(self) -> &'static [&'static str] {
         match self {
-            #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+            #[cfg(not(target_arch = "wasm32"))]
             Blocker::FileDialog => SHOW_A_FILE_DIALOG,
             _ => &[],
         }
@@ -64,7 +64,7 @@ impl Modality {
         match open_blocker(app) {
             Some(blocker) => Modality::Blocked(blocker),
             None if ctx.memory(|memory| memory.top_modal_layer()).is_some() => Modality::Blocked(Blocker::Modal),
-            #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+            #[cfg(not(target_arch = "wasm32"))]
             None if app.dialogs.is_open() || app.dialogs.queued() > 0 => Modality::Blocked(Blocker::FileDialog),
             None => Modality::Free,
         }

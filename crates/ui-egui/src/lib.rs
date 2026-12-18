@@ -7,7 +7,7 @@ mod annotation;
 mod branding;
 mod services;
 pub use branding::Branding;
-pub use services::Services;
+pub use services::{FileDialogAnswer, FileDialogFilter, FileDialogFn, FileDialogKind, FileDialogRequest, OpenUrlFn, Services};
 pub mod control;
 pub mod cook;
 pub mod data_root;
@@ -52,7 +52,7 @@ pub mod windows;
 #[cfg(not(target_arch = "wasm32"))]
 mod autosave_versions;
 mod material_craft_app;
-#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+#[cfg(not(target_arch = "wasm32"))]
 mod native_dialogs;
 pub mod pattern;
 mod plugin_manager;
