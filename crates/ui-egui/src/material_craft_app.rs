@@ -63,6 +63,8 @@ pub struct MaterialCraftApp {
     #[cfg(not(target_arch = "wasm32"))]
     autosave_worker: Option<std::thread::JoinHandle<()>>,
     styled: Option<(theme::Brightness, theme::Accent)>,
+    /// The window title last sent to the viewport, so it is sent again only when it changes
+    last_title: Option<String>,
     /// Release checks and the update prompt (desktop only)
     #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     pub(crate) updates_rt: crate::updates_ui::Runtime,
@@ -215,6 +217,7 @@ impl MaterialCraftApp {
             #[cfg(not(target_arch = "wasm32"))]
             autosave_worker: None,
             styled: None,
+            last_title: None,
             #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
             updates_rt: crate::updates_ui::Runtime::default(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -627,7 +630,11 @@ impl MaterialCraftApp {
 
         crate::unsaved::finish_quit(self, ctx);
         control::poll(self, ctx);
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.window_title()));
+        let title = self.window_title();
+        if self.last_title.as_deref() != Some(title.as_str()) {
+            self.last_title = Some(title.clone());
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+        }
         web_files::poll(self);
         #[cfg(not(target_arch = "wasm32"))]
         crate::native_dialogs::poll(self);

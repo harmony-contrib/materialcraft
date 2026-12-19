@@ -149,7 +149,7 @@ pub fn show(app: &mut MaterialCraftApp, ui: &mut Ui) {
         }
 
         ui.allocate_ui_with_layout(vec2(ui.available_width(), available_size.y), top_down, |ui| {
-            egui::ScrollArea::vertical().id_salt("lib-items").auto_shrink([false, false]).show(ui, |ui| items(app, ui, &all, &target));
+            items(app, ui, &all, &target);
         });
     });
 }
@@ -249,49 +249,93 @@ fn set_open(app: &mut MaterialCraftApp, category: &str, open: bool) {
     }
 }
 
-/// How many entries a category holds, its sub-categories included
-fn count(entries: &[LibraryEntry], category: &str) -> usize {
-    entries.iter().filter(|entry| entry.category == category || entry.category.strip_prefix(category).is_some_and(|rest| rest.starts_with('/'))).count()
+/// How many entries each category holds, its sub-categories included, and the top-level categories packages name
+/// that the tree doesn't have, worked out once per entry list rather than every frame
+struct CategoryCounts {
+    /// The entry list counted; a `Weak` so the cache keeps no entries alive, and no other list reuses its address
+    entries: std::sync::Weak<Vec<LibraryEntry>>,
+    counts: std::collections::HashMap<String, usize>,
+    extra: Vec<String>,
+}
+
+impl CategoryCounts {
+    fn new(entries: &Arc<Vec<LibraryEntry>>) -> Self {
+        let mut counts = std::collections::HashMap::<String, usize>::new();
+        let mut extra: Vec<String> = Vec::new();
+        for entry in entries.iter() {
+            // An entry counts for its own category and every ancestor of it
+            let category = entry.category.as_str();
+            for (end, _) in category.match_indices('/') {
+                *counts.entry(category[..end].to_owned()).or_default() += 1;
+            }
+            *counts.entry(category.to_owned()).or_default() += 1;
+
+            let top = category.split('/').next().unwrap_or("");
+            if !top.is_empty() && !CATEGORIES.iter().any(|(name, _)| *name == top) && !extra.iter().any(|known| known == top) {
+                extra.push(top.to_owned());
+            }
+        }
+        CategoryCounts { entries: Arc::downgrade(entries), counts, extra }
+    }
+
+    /// How many entries `category` holds, its sub-categories included
+    fn count(&self, category: &str) -> usize {
+        self.counts.get(category).copied().unwrap_or(0)
+    }
+
+    /// The counts of `entries`, from the cache in `ctx` while the list is the same
+    fn of(ctx: &egui::Context, entries: &Arc<Vec<LibraryEntry>>) -> Arc<CategoryCounts> {
+        let id = egui::Id::unique("library-category-counts");
+        if let Some(cached) = ctx.data(|data| data.get_temp::<Arc<CategoryCounts>>(id))
+            && std::ptr::eq(cached.entries.as_ptr(), Arc::as_ptr(entries))
+        {
+            return cached;
+        }
+        let counts = Arc::new(CategoryCounts::new(entries));
+        ctx.data_mut(|data| data.insert_temp(id, counts.clone()));
+        counts
+    }
 }
 
 /// Draw known categories first, followed by categories supplied by packages.
-fn category_tree(app: &mut MaterialCraftApp, ui: &mut Ui, entries: &[LibraryEntry]) {
+fn category_tree(app: &mut MaterialCraftApp, ui: &mut Ui, entries: &Arc<Vec<LibraryEntry>>) {
     ui.spacing_mut().item_spacing.y = 1.0;
+    let counts = CategoryCounts::of(ui.ctx(), entries);
     let favorites = app.ui.library_favorites.len();
     tree_row(app, ui, tr("Favorites"), FAVORITES, 0, None, favorites);
     for (top, subs) in CATEGORIES {
         let open = (!subs.is_empty()).then(|| app.ui.library_expanded.contains(*top));
-        tree_row(app, ui, tr(top), top, 0, open, count(entries, top));
+        tree_row(app, ui, tr(top), top, 0, open, counts.count(top));
         if open == Some(true) {
             for sub in *subs {
                 let category = format!("{top}/{sub}");
-                tree_row(app, ui, tr(sub), &category, 1, None, count(entries, &category));
+                tree_row(app, ui, tr(sub), &category, 1, None, counts.count(&category));
             }
         }
     }
 
     // Packages can name categories the tree doesn't have; they go last
-    let mut extra: Vec<&str> = Vec::new();
-    for entry in entries {
-        let top = entry.category.split('/').next().unwrap_or("");
-        if !top.is_empty() && !CATEGORIES.iter().any(|(name, _)| *name == top) && !extra.contains(&top) {
-            extra.push(top);
-        }
-    }
-    for top in extra {
-        tree_row(app, ui, tr(top), top, 0, None, count(entries, top));
+    for top in &counts.extra {
+        tree_row(app, ui, tr(top), top, 0, None, counts.count(top));
     }
 }
 
 /// Matching entries ordered by their displayed names in tiles and list views.
+#[cfg(test)]
 pub(crate) fn visible<'a>(app: &MaterialCraftApp, entries: &'a [LibraryEntry], target: &LibraryTarget) -> Vec<&'a LibraryEntry> {
+    visible_indices(app, entries, target).into_iter().map(|index| &entries[index]).collect()
+}
+
+/// The indices in `entries` of the matching entries, ordered by their displayed names.
+fn visible_indices(app: &MaterialCraftApp, entries: &[LibraryEntry], target: &LibraryTarget) -> Vec<usize> {
     let search = app.ui.library_search.trim().to_lowercase();
     let category = app.ui.library_category.as_str();
-    let mut visible: Vec<_> = entries
+    let mut visible: Vec<usize> = entries
         .iter()
-        .filter(|entry| app.ui.library_show_missing || entry.missing.is_none())
-        .filter(|entry| app.ui.library_show_other || entry.canvas == LibraryCanvas::Any || entry.canvas == target.canvas)
-        .filter(|entry| {
+        .enumerate()
+        .filter(|(_, entry)| app.ui.library_show_missing || entry.missing.is_none())
+        .filter(|(_, entry)| app.ui.library_show_other || entry.canvas == LibraryCanvas::Any || entry.canvas == target.canvas)
+        .filter(|(_, entry)| {
             if !search.is_empty() {
                 return tr(&entry.label).to_lowercase().contains(&search) || entry.id.to_lowercase().contains(&search);
             }
@@ -302,103 +346,174 @@ pub(crate) fn visible<'a>(app: &MaterialCraftApp, entries: &'a [LibraryEntry], t
                 category => entry.category == category || entry.category.strip_prefix(category).is_some_and(|rest| rest.starts_with('/')),
             }
         })
+        .map(|(index, _)| index)
         .collect();
-    visible.sort_by_cached_key(|entry| (tr(&entry.label).to_lowercase(), entry.id.as_str()));
+    visible.sort_by_cached_key(|&index| (tr(&entries[index].label).to_lowercase(), entries[index].id.as_str()));
     visible
 }
 
-/// Draw matching entries and dispatch compatible additions or favorite changes.
-fn items(app: &mut MaterialCraftApp, ui: &mut Ui, entries: &[LibraryEntry], target: &LibraryTarget) {
+/// What the matching entries depend on, besides the translations of the current language
+#[derive(Clone, PartialEq)]
+struct VisibleKey {
+    search: String,
+    category: String,
+    show_missing: bool,
+    show_other: bool,
+    canvas: LibraryCanvas,
+    /// A hash of the favorites, when the Favorites category lists them
+    favorites: u64,
+    language: String,
+}
+
+/// The matching entries of one frame, kept while nothing they depend on changes so the tiles neither filter nor sort
+/// the whole library each frame
+struct VisibleCache {
+    entries: std::sync::Weak<Vec<LibraryEntry>>,
+    key: VisibleKey,
+    indices: Arc<Vec<usize>>,
+}
+
+/// The indices of the matching entries, from the cache in `ctx` while the entries and filters are the same.
+fn visible_cached(app: &MaterialCraftApp, ctx: &egui::Context, entries: &Arc<Vec<LibraryEntry>>, target: &LibraryTarget) -> Arc<Vec<usize>> {
+    let lists_favorites = app.ui.library_category == FAVORITES && app.ui.library_search.trim().is_empty();
+    let favorites = if lists_favorites {
+        std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::collections::hash_map::DefaultHasher>::default(), &app.ui.library_favorites)
+    } else {
+        0
+    };
+    let key = VisibleKey {
+        search: app.ui.library_search.clone(),
+        category: app.ui.library_category.clone(),
+        show_missing: app.ui.library_show_missing,
+        show_other: app.ui.library_show_other,
+        canvas: target.canvas,
+        favorites,
+        language: app.ui.prefs.language.clone(),
+    };
+
+    let id = egui::Id::unique("library-visible-entries");
+    if let Some(cached) = ctx.data(|data| data.get_temp::<Arc<VisibleCache>>(id))
+        && std::ptr::eq(cached.entries.as_ptr(), Arc::as_ptr(entries))
+        && cached.key == key
+    {
+        return cached.indices.clone();
+    }
+    let indices = Arc::new(visible_indices(app, entries, target));
+    let cache = VisibleCache { entries: Arc::downgrade(entries), key, indices: indices.clone() };
+    ctx.data_mut(|data| data.insert_temp(id, Arc::new(cache)));
+    indices
+}
+
+/// Draw matching entries and dispatch compatible additions or favorite changes. Only the rows of tiles (or list
+/// rows) in view are laid out and painted.
+fn items(app: &mut MaterialCraftApp, ui: &mut Ui, entries: &Arc<Vec<LibraryEntry>>, target: &LibraryTarget) {
     let tokens = Tokens::get(ui.ctx());
     let ctx = ui.ctx().clone();
-    let list = visible(app, entries, target);
+    let scroll = egui::ScrollArea::vertical().id_salt("lib-items").auto_shrink([false, false]);
+    let list = visible_cached(app, &ctx, entries, target);
     if list.is_empty() {
         let text = match app.ui.library_category.as_str() {
             FAVORITES if app.ui.library_search.trim().is_empty() => tr("Select an entry and click the star to add it to Favorites"),
             category if app.ui.library_search.trim().is_empty() && !category.is_empty() => tr("Nothing in this category yet"),
             _ => tr("Nothing matches"),
         };
-        ui.label(RichText::new(text).color(tokens.text_dim));
+        scroll.show(ui, |ui| ui.label(RichText::new(text).color(tokens.text_dim)));
         return;
     }
 
     let as_list = app.ui.prefs.library_list;
     let tile = vec2(78.0, 100.0);
-    let columns = if as_list { 1 } else { ((ui.available_width() + 4.0) / (tile.x + 4.0)).floor().max(1.0) as usize };
+    let tile_columns = |width: f32| ((width + 4.0) / (tile.x + 4.0)).floor().max(1.0) as usize;
+    // The rows need the column count before the scroll area lays out its content: the content's width of the last
+    // frame, else the panel's less a solid scroll bar
+    let width_id = ui.make_persistent_id("lib-items-width");
+    let width = ctx.data(|data| data.get_temp::<f32>(width_id)).unwrap_or_else(|| ui.available_width() - ui.spacing().scroll.allocated_width());
+    let columns = if as_list { 1 } else { tile_columns(width) };
+    let row_height = if as_list { 26.0 } else { tile.y };
     let mut add = None;
     let mut favorite = None;
-    for chunk in list.chunks(columns) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-            for entry in chunk {
-                let size = if as_list { vec2(ui.available_width(), 26.0) } else { tile };
-                let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
-                crate::widgets::name(&response, egui::Role::ListItem, &entry.label);
-                let takes = target.takes(entry);
-                let selected = app.ui.library_selected.as_deref() == Some(entry.id.as_str());
-                if selected {
-                    ui.painter().rect_filled(rect, 6.0, tokens.row_selected);
-                } else if response.hovered() {
-                    ui.painter().rect_filled(rect, 6.0, tokens.row_hover);
-                }
-                let fade = if takes { 1.0 } else { 0.4 };
-                let image = if as_list {
-                    Rect::from_min_size(rect.min + vec2(2.0, 2.0), vec2(22.0, 22.0))
-                } else {
-                    Rect::from_min_size(rect.min + vec2(5.0, 4.0), vec2(68.0, 68.0))
-                };
-                preview(app, ui, &ctx, entry, image, fade);
-                let color = if entry.warning.is_some() { WARNING } else { tokens.text };
-                let color = color.gamma_multiply(if takes { 1.0 } else { 0.55 });
-                if as_list {
-                    let galley = crate::widgets::elided(ui.painter(), entry.label.clone(), 11.5, color, rect.width() - 34.0);
-                    ui.painter().galley(rect.left_center() + vec2(30.0, -galley.size().y * 0.5), galley, color);
-                } else {
-                    let galley = ui.painter().layout(entry.label.clone(), egui::FontId::proportional(10.5), color, tile.x - 4.0);
-                    let pos = egui::pos2(rect.center().x - galley.size().x * 0.5, image.bottom() + 3.0);
-                    ui.painter().with_clip_rect(rect).galley(pos, galley, color);
-                }
-                if app.ui.library_favorites.contains(&entry.id) {
-                    ui.painter().text(
-                        rect.right_top() + vec2(-8.0, 9.0),
-                        egui::Align2::CENTER_CENTER,
-                        icon::STAR,
-                        egui::FontId::proportional(10.0),
-                        tokens.accent,
-                    );
-                }
-
-                let mut tip = format!("{}\n{}", entry.label, tr(&entry.category));
-                if !entry.description.is_empty() {
-                    tip.push_str(&format!("\n\n{}", entry.description));
-                }
-                if let Some(reason) = target.refusal(entry).or_else(|| entry.warning.clone()) {
-                    tip.push_str(&format!("\n\n{reason}"));
-                }
-                let response = response.on_hover_text(tip);
-                if response.clicked() || response.secondary_clicked() {
-                    app.ui.library_selected = Some(entry.id.clone());
-                }
-                if takes && response.drag_started() {
-                    drag(&ctx, entry);
-                }
-                if takes && response.double_clicked() {
-                    add = Some((*entry).clone());
-                }
-                response.context_menu(|ui| {
-                    if ui.add_enabled(takes, egui::Button::new(tr("Add to graph"))).clicked() {
-                        add = Some((*entry).clone());
-                        ui.close();
-                    }
-                    let label = if app.ui.library_favorites.contains(&entry.id) { tr("Remove from Favorites") } else { tr("Add to Favorites") };
-                    if ui.button(label).clicked() {
-                        favorite = Some(entry.id.clone());
-                        ui.close();
-                    }
-                });
+    scroll.show_rows(ui, row_height, list.len().div_ceil(columns), |ui, rows| {
+        let content = ui.available_width();
+        if content != width {
+            ctx.data_mut(|data| data.insert_temp(width_id, content));
+            if !as_list && tile_columns(content) != columns {
+                ctx.request_repaint();
             }
-        });
-    }
+        }
+        for row in rows {
+            let chunk = &list[(row * columns).min(list.len())..((row + 1) * columns).min(list.len())];
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                for entry in chunk.iter().map(|&index| &entries[index]) {
+                    let size = if as_list { vec2(ui.available_width(), 26.0) } else { tile };
+                    let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+                    crate::widgets::name(&response, egui::Role::ListItem, &entry.label);
+                    let takes = target.takes(entry);
+                    let selected = app.ui.library_selected.as_deref() == Some(entry.id.as_str());
+                    if selected {
+                        ui.painter().rect_filled(rect, 6.0, tokens.row_selected);
+                    } else if response.hovered() {
+                        ui.painter().rect_filled(rect, 6.0, tokens.row_hover);
+                    }
+                    let fade = if takes { 1.0 } else { 0.4 };
+                    let image = if as_list {
+                        Rect::from_min_size(rect.min + vec2(2.0, 2.0), vec2(22.0, 22.0))
+                    } else {
+                        Rect::from_min_size(rect.min + vec2(5.0, 4.0), vec2(68.0, 68.0))
+                    };
+                    preview(app, ui, &ctx, entry, image, fade);
+                    let color = if entry.warning.is_some() { WARNING } else { tokens.text };
+                    let color = color.gamma_multiply(if takes { 1.0 } else { 0.55 });
+                    if as_list {
+                        let galley = crate::widgets::elided(ui.painter(), entry.label.clone(), 11.5, color, rect.width() - 34.0);
+                        ui.painter().galley(rect.left_center() + vec2(30.0, -galley.size().y * 0.5), galley, color);
+                    } else {
+                        let galley = ui.painter().layout(entry.label.clone(), egui::FontId::proportional(10.5), color, tile.x - 4.0);
+                        let pos = egui::pos2(rect.center().x - galley.size().x * 0.5, image.bottom() + 3.0);
+                        ui.painter().with_clip_rect(rect).galley(pos, galley, color);
+                    }
+                    if app.ui.library_favorites.contains(&entry.id) {
+                        ui.painter().text(
+                            rect.right_top() + vec2(-8.0, 9.0),
+                            egui::Align2::CENTER_CENTER,
+                            icon::STAR,
+                            egui::FontId::proportional(10.0),
+                            tokens.accent,
+                        );
+                    }
+
+                    let mut tip = format!("{}\n{}", entry.label, tr(&entry.category));
+                    if !entry.description.is_empty() {
+                        tip.push_str(&format!("\n\n{}", entry.description));
+                    }
+                    if let Some(reason) = target.refusal(entry).or_else(|| entry.warning.clone()) {
+                        tip.push_str(&format!("\n\n{reason}"));
+                    }
+                    let response = response.on_hover_text(tip);
+                    if response.clicked() || response.secondary_clicked() {
+                        app.ui.library_selected = Some(entry.id.clone());
+                    }
+                    if takes && response.drag_started() {
+                        drag(&ctx, entry);
+                    }
+                    if takes && response.double_clicked() {
+                        add = Some(entry.clone());
+                    }
+                    response.context_menu(|ui| {
+                        if ui.add_enabled(takes, egui::Button::new(tr("Add to graph"))).clicked() {
+                            add = Some(entry.clone());
+                            ui.close();
+                        }
+                        let label = if app.ui.library_favorites.contains(&entry.id) { tr("Remove from Favorites") } else { tr("Add to Favorites") };
+                        if ui.button(label).clicked() {
+                            favorite = Some(entry.id.clone());
+                            ui.close();
+                        }
+                    });
+                }
+            });
+        }
+    });
     if let Some(id) = favorite {
         toggle_favorite(app, &id);
     }
