@@ -1,8 +1,10 @@
-//! The 3D view's frames: a quick one right away while the camera moves (2×2 rays per pixel at
-//! half resolution, less on a slow machine), the full-quality one on a worker thread once the
-//! view's size and the camera have rested for [`SETTLE`]; until it lands the last frame stays up,
-//! kept in proportion. A frame that is no longer wanted is cancelled. The browser has no threads
-//! and renders here.
+//! The 3D view's frames: a quick one right away while the camera moves (at most half resolution,
+//! 2×2 rays per pixel once the machine keeps up), the full-quality one on a worker thread once
+//! the view's size and the camera have rested for [`SETTLE`]; until it lands the last frame stays
+//! up, kept in proportion. The UI thread draws the moving frames itself, so it never renders one
+//! at the resting frame's full resolution (a failed worker also degrades to the smallest moving
+//! level). A frame that is no longer wanted is cancelled. The browser has no threads and renders
+//! here.
 //!
 //! The height output raises the mesh for real ([`Scene::with_relief`]), built on a worker thread
 //! and cached until its inputs change.
@@ -25,9 +27,10 @@ use crate::MaterialCraftApp;
 /// Seconds the view's size and the camera rest before the full-quality frame renders.
 pub const SETTLE: f64 = 0.15;
 
-/// What a moving frame is drawn with, smallest first: (fraction of the view's pixels, rays per
-/// pixel along each side). The first is the bare minimum a slow machine falls back to
-const MOVE_LEVELS: [(f32, u32); 4] = [(0.5, 1), (0.5, 2), (0.75, 2), (1.0, 2)];
+/// What a moving frame is drawn with, cheapest first: (fraction of the view's pixels, rays per
+/// pixel along each side). Every level stays at or below half resolution, because the UI thread
+/// draws moving frames itself: it must never render one at the resting frame's full resolution.
+const MOVE_LEVELS: [(f32, u32); 2] = [(0.5, 1), (0.5, 2)];
 /// Milliseconds a moving frame may take before it is drawn smaller
 const MOVE_BUDGET_MS: f32 = 32.0;
 
@@ -172,7 +175,8 @@ pub(super) fn render(app: &mut MaterialCraftApp, ctx: &egui::Context, rect: Rect
     }
 
     if moving {
-        // As large as keeps the camera following the pointer, with 2×2 rays so edges are not stair-stepped
+        // At most half resolution, so the UI thread never draws a full-resolution frame while the
+        // camera follows the pointer; 2×2 rays once that level fits keep the edges smooth.
         let level = app.view3d.move_level.min(MOVE_LEVELS.len() - 1);
         let (scale, rays) = MOVE_LEVELS[level];
         let pixels = moving_pixels(&app.session.view3d, rect, ctx.pixels_per_point(), scale);
@@ -735,14 +739,15 @@ mod move_level_tests {
     use super::*;
 
     #[test]
-    fn the_moving_frame_grows_when_cheap_and_shrinks_when_slow() {
+    fn the_moving_frame_grows_when_cheap_and_shrinks_when_slow_within_half_resolution() {
+        // The UI thread draws moving frames, so every level stays at or below half resolution.
+        assert!(MOVE_LEVELS.iter().all(|(scale, _)| *scale <= 0.5), "a moving frame is never full resolution: {MOVE_LEVELS:?}");
+
         assert_eq!(next_move_level(0, 3.5), 1, "one ray at half size in 3.5 ms leaves room for 2×2 rays");
-        assert_eq!(next_move_level(1, 11.0), 2, "2×2 at half size in 11 ms leaves room for three quarters");
-        assert_eq!(next_move_level(2, 25.0), 2, "full size would take about 44 ms");
-        assert_eq!(next_move_level(2, 3.0), 3);
-        assert_eq!(next_move_level(3, 20.0), 3, "the largest level stays");
-        assert_eq!(next_move_level(3, 80.0), 2);
+        assert_eq!(next_move_level(1, 11.0), 1, "half resolution is the largest moving frame, however cheap it gets");
+        assert_eq!(next_move_level(1, 25.0), 1, "the largest level stays while it fits the budget");
+        assert_eq!(next_move_level(1, 80.0), 0, "a slow machine drops to one ray at half size");
         assert_eq!(next_move_level(0, 500.0), 0, "a very slow machine stays at one ray at half size");
-        assert_eq!(next_move_level(9, 5.0), 3, "a stale level is clamped");
+        assert_eq!(next_move_level(9, 5.0), 1, "a stale level is clamped to the largest moving level");
     }
 }
