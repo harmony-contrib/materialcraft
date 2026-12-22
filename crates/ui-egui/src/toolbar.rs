@@ -156,11 +156,23 @@ mod tests {
 
     #[test]
     fn toolbar_scrolls_the_commands_when_they_do_not_fit() {
-        // Narrower than the command strip itself: the branding is gone and the commands scroll
-        // instead of being clipped, so each one stays reachable.
-        let very_narrow = harness_at(120.0, |_| {});
+        // Narrower than the command strip itself: the branding is gone and the command content is
+        // wider than the viewport, so it must scroll instead of clipping. The last command reaches
+        // past the viewport edge, which is exactly what scrolling brings back into view.
+        const VIEWPORT: f32 = 120.0;
+        let very_narrow = harness_at(VIEWPORT, |_| {});
         assert!(very_narrow.query_by_label("MaterialCraft").is_none(), "no room for the branding");
-        assert_eq!(very_narrow.get_all(By::new().role(egui::accesskit::Role::Button)).count(), 6, "the command strip scrolls, keeping every command");
+
+        let rects: Vec<egui::Rect> =
+            very_narrow.get_all(By::new().role(egui::accesskit::Role::Button)).map(|button| button.rect()).collect();
+        assert_eq!(rects.len(), 6, "the command strip keeps every command");
+        let content_left = rects.iter().map(|rect| rect.min.x).fold(f32::INFINITY, f32::min);
+        let content_right = rects.iter().map(|rect| rect.max.x).fold(f32::NEG_INFINITY, f32::max);
+        assert!(
+            content_right - content_left > VIEWPORT,
+            "the command content overflows the {VIEWPORT}-point viewport, so it scrolls: {content_left}..{content_right}"
+        );
+        assert!(content_right > VIEWPORT, "the last command reaches past the viewport edge, reachable only by scrolling");
     }
 
     #[test]
