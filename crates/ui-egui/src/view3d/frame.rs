@@ -387,6 +387,14 @@ fn moving_pixels(view: &View3d, rect: Rect, pixels_per_point: f32, scale: f32) -
     (side(width), side(height))
 }
 
+/// The pixels and rays of the frame the UI thread draws when a render worker cannot start: the
+/// smallest moving level, never the resting frame's full resolution, so a failed worker degrades
+/// the picture instead of making the interface wait for a full render.
+fn fallback_render(view: &View3d, rect: Rect, pixels_per_point: f32) -> ((u32, u32), u32) {
+    let (scale, rays) = MOVE_LEVELS[0];
+    (moving_pixels(view, rect, pixels_per_point, scale), rays)
+}
+
 /// Render a frame on this thread.
 fn render_now(app: &mut MaterialCraftApp, (width, height): (u32, u32), supersample: u32, resting: bool) -> Option<Frame> {
     let (scene, light, maps, settings) = inputs(app, supersample, resting)?;
@@ -419,8 +427,11 @@ fn start_full(app: &mut MaterialCraftApp, ctx: &egui::Context, rect: Rect, key: 
     match spawned {
         Ok(_) => app.view3d.job = Some(FrameJob { key, size, cancel, rx }),
         Err(error) => {
-            log::warn!("could not start a 3D view render thread ({error}); rendering here");
-            if let Some(frame) = render_now(app, (width, height), samples, true) {
+            log::warn!("could not start a 3D view render thread ({error}); rendering a smaller frame here");
+            let (pixels, rays) = fallback_render(&app.session.view3d, rect, ctx.pixels_per_point());
+            if let Some(frame) = render_now(app, pixels, rays, false) {
+                // `full` marks the key final for this view so the UI does not retry a worker that
+                // cannot start every frame; the picture is the smaller one `fallback_render` chose.
                 show_frame(app, ctx, frame, key, true, size);
             }
         }
@@ -672,6 +683,16 @@ mod resolution_tests {
         // A frame drawn while the camera moves is no larger than the view shows it
         assert_eq!(moving_pixels(&fixed, rect, 1.0, 0.5), (200, 112));
         assert_eq!(moving_pixels(&View3d::default(), rect, 1.0, 0.5), (200, 200));
+    }
+
+    #[test]
+    fn a_failed_render_worker_degrades_the_picture_instead_of_blocking() {
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 300.0));
+        let view = View3d::default();
+        let resting = frame_pixels(&view, rect, 1.0);
+        let (fallback, rays) = fallback_render(&view, rect, 1.0);
+        assert_eq!(rays, MOVE_LEVELS[0].1, "the fallback drops the resting frame's supersampling");
+        assert!(fallback.0 < resting.0 && fallback.1 < resting.1, "the fallback must be smaller than the resting frame: {fallback:?} vs {resting:?}");
     }
 
     #[test]
