@@ -29,10 +29,18 @@ pub fn main_toolbar(app: &mut MaterialCraftApp, ui: &mut Ui) {
             b(ui, icon::ARROW_U_UP_RIGHT, tr("Redo (Ctrl+Y)"), "edit.redo", r);
             ui.add_space(6.0);
             b(ui, icon::EXPORT, tr("Export outputs... (Ctrl+Shift+E)"), "ui.export", true);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(RichText::new(app.display_name()).strong().color(tk.accent));
-                crate::branding::icon(ui, app.services.branding, 20.0);
-            });
+            // The branding needs its own room after the commands. A narrow window drops it before
+            // it would push the commands out of view; every command stays reachable.
+            let name = app.display_name();
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let name_width = ui.painter().layout_no_wrap(name.to_owned(), font, tk.accent).size().x;
+            let branding_width = name_width + 20.0 + ui.spacing().item_spacing.x;
+            if ui.available_width() >= branding_width {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(RichText::new(name).strong().color(tk.accent));
+                    crate::branding::icon(ui, app.services.branding, 20.0);
+                });
+            }
         });
     });
 }
@@ -81,10 +89,14 @@ mod tests {
     use crate::{MaterialCraftApp, state::UiState};
 
     fn harness(block: impl FnOnce(&mut MaterialCraftApp)) -> egui_kittest::Harness<'static, MaterialCraftApp> {
+        harness_at(800.0, block)
+    }
+
+    fn harness_at(width: f32, block: impl FnOnce(&mut MaterialCraftApp)) -> egui_kittest::Harness<'static, MaterialCraftApp> {
         let mut app = MaterialCraftApp::headless(materialcraft_engine::sample_session(), UiState::default());
         block(&mut app);
         let mut fonts_installed = false;
-        let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(800.0, 100.0)).build_ui_state(
+        let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(width, 100.0)).build_ui_state(
             move |ui, app: &mut MaterialCraftApp| {
                 if std::mem::replace(&mut fonts_installed, true) {
                     super::main_toolbar(app, ui);
@@ -106,6 +118,19 @@ mod tests {
 
     fn off(harness: &egui_kittest::Harness<'static, MaterialCraftApp>, button: usize) -> bool {
         harness.get_all(By::new().role(egui::accesskit::Role::Button)).nth(button).expect("the toolbar has this button").accesskit_node().is_disabled()
+    }
+
+    #[test]
+    fn toolbar_overflow_hides_branding_first() {
+        // With room for all of it, the branding shows.
+        let roomy = harness(|_| {});
+        assert!(roomy.query_by_label("MaterialCraft").is_some(), "the branding shows when there is room");
+
+        // Wider than the command buttons, narrower than the buttons plus the branding: the branding
+        // goes and every command button stays.
+        let narrow = harness_at(220.0, |_| {});
+        assert!(narrow.query_by_label("MaterialCraft").is_none(), "a narrow toolbar hides the branding before a command");
+        assert_eq!(narrow.get_all(By::new().role(egui::accesskit::Role::Button)).count(), 6, "every command button stays");
     }
 
     #[test]
